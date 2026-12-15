@@ -13,6 +13,11 @@ interface StoredMeta {
   storedFile: string;
 }
 
+// Dev-only relay for when the gateway is down. In production it would be an open,
+// unauthenticated file store, so it is off unless ENABLE_LOCAL_MEDIA=true.
+const LOCAL_MEDIA_ENABLED =
+  process.env.NODE_ENV !== "production" || process.env.ENABLE_LOCAL_MEDIA === "true";
+
 function sanitizeId(raw: string | null): string | null {
   if (!raw) return null;
   const clean = raw.trim();
@@ -21,6 +26,7 @@ function sanitizeId(raw: string | null): string | null {
 }
 
 export async function POST(request: NextRequest) {
+  if (!LOCAL_MEDIA_ENABLED) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
     const formData = await request.formData();
     const file = formData.get("file");
@@ -65,6 +71,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  if (!LOCAL_MEDIA_ENABLED) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const id = sanitizeId(request.nextUrl.searchParams.get("id"));
   if (!id) {
     return NextResponse.json({ error: "Invalid media id" }, { status: 400 });

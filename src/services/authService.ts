@@ -52,6 +52,9 @@ export type DeviceLinkEvent =
   | { type: "rejected" }
   | { type: "expired" };
 
+/** linkId → secret from POST /devices/link/start; kept in memory only. */
+const linkSecrets = new Map<string, string>();
+
 const WS_BASE_URL = (process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8080/ws").replace(/\/ws\/?$/, "");
 
 function browserDeviceName(): string {
@@ -246,13 +249,23 @@ export const authService = {
       });
       if (!res.ok) return null;
       const json = await res.json();
-      const d = (json?.data ?? json) as { linkId?: string; qrPayload?: string; expiresAt?: string };
+      const d = (json?.data ?? json) as {
+        linkId?: string;
+        linkSecret?: string;
+        qrPayload?: string;
+        expiresAt?: string;
+        expiresIn?: number;
+      };
       if (!d?.linkId) return null;
+      // The gateway hands the tokens only to a socket that proves it started this link.
+      if (d.linkSecret) linkSecrets.set(d.linkId, d.linkSecret);
       const k = await ephemeralPublicKey();
       const qrPayload =
         d.qrPayload ||
         `indoochat://link?v=1&id=${encodeURIComponent(d.linkId)}${k ? `&k=${k}` : ""}`;
-      const untilExpiry = d.expiresAt ? Math.floor((new Date(d.expiresAt).getTime() - Date.now()) / 1000) : 60;
+      const untilExpiry = d.expiresAt
+        ? Math.floor((new Date(d.expiresAt).getTime() - Date.now()) / 1000)
+        : d.expiresIn ?? 60;
       return { linkId: d.linkId, qrPayload, ttlSeconds: Math.min(60, Math.max(20, untilExpiry || 60)) };
     } catch {
       return null;
@@ -270,7 +283,10 @@ export const authService = {
     let closed = false;
     let ws: WebSocket | null = null;
     try {
-      ws = new WebSocket(`${WS_BASE_URL}/link/${encodeURIComponent(linkId)}`);
+      const secret = linkSecrets.get(linkId);
+      ws = new WebSocket(
+        `${WS_BASE_URL}/link/${encodeURIComponent(linkId)}${secret ? `?secret=${encodeURIComponent(secret)}` : ""}`
+      );
     } catch {
       return () => undefined;
     }

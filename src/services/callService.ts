@@ -79,21 +79,21 @@ export const callService = {
 
   async acceptCall(callId: string) {
     return apiRequest<{ status: string; authToken?: string }>(
-      `/api/v1/calls/${encodeURIComponent(callId)}/accept`,
+      `/calls/${encodeURIComponent(callId)}/accept`,
       { method: "POST" }
     );
   },
 
   async rejectCall(callId: string) {
     return apiRequest<{ status: string }>(
-      `/api/v1/calls/${encodeURIComponent(callId)}/reject`,
+      `/calls/${encodeURIComponent(callId)}/reject`,
       { method: "POST" }
     );
   },
 
   async endCall(callId: string) {
     return apiRequest<{ status: string; durationSecs?: number }>(
-      `/api/v1/calls/${encodeURIComponent(callId)}/end`,
+      `/calls/${encodeURIComponent(callId)}/end`,
       { method: "POST" }
     );
   },
