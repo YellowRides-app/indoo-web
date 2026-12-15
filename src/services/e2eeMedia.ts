@@ -1,0 +1,239 @@
+"use client";
+
+/**
+ * End-to-end encrypted chat media, same as the phone
+ * (features/chat/service/e2ee_media.dart + media_uploader.dart):
+ *
+ * - AES-256-GCM with a fresh random key per file.
+ * - Wire format: IV (12 bytes) ++ ciphertext ++ GCM tag (16 bytes).
+ * - Only the ciphertext goes to `POST /media/upload-encrypted`; the key travels
+ *   inside the Signal-encrypted message as `meta.e2ee = {v:1, k, ext, tk?}`.
+ */
+import { useEffect, useState } from "react";
+import { attemptTokenRefresh, GATEWAY_BASE_URL } from "@/services/apiClient";
+import { useAuthStore } from "@/store/useAuthStore";
+
+const IV_LENGTH = 12;
+
+export interface E2eeMediaInfo {
+  v?: number;
+  /** base64 AES-256 key of the file */
+  k?: string;
+  /** file extension, without the dot */
+  ext?: string;
+  /** base64 key of the video thumbnail */
+  tk?: string;
+}
+
+function toB64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
+
+function fromB64(b64: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(b64.replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export function extOf(name?: string): string {
+  const m = name?.match(/\.([A-Za-z0-9]{1,8})$/);
+  return m ? m[1].toLowerCase() : "";
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  gif: "image/gif",
+  webp: "image/webp",
+  heic: "image/heic",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  mp3: "audio/mpeg",
+  ogg: "audio/ogg",
+  opus: "audio/ogg",
+  wav: "audio/wav",
+  pdf: "application/pdf",
+  txt: "text/plain",
+};
+
+export function mimeForExt(ext?: string, fallback = "application/octet-stream"): string {
+  return (ext && MIME_BY_EXT[ext.toLowerCase()]) || fallback;
+}
+
+export async function encryptMediaBytes(plain: ArrayBuffer): Promise<{ sealed: Uint8Array<ArrayBuffer>; key: string }> {
+  const raw = crypto.getRandomValues(new Uint8Array(32));
+  const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain));
+  const sealed = new Uint8Array(IV_LENGTH + ct.length);
+  sealed.set(iv, 0);
+  sealed.set(ct, IV_LENGTH);
+  return { sealed, key: toB64(raw) };
+}
+
+/** Throws if the file was changed or the key is wrong (GCM tag check). */
+export async function decryptMediaBytes(sealed: Uint8Array<ArrayBuffer>, keyB64: string): Promise<ArrayBuffer> {
+  if (sealed.length <= IV_LENGTH) throw new Error("Media too short");
+  const key = await crypto.subtle.importKey("raw", fromB64(keyB64), "AES-GCM", false, ["decrypt"]);
+  return crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: sealed.subarray(0, IV_LENGTH) },
+    key,
+    sealed.subarray(IV_LENGTH)
+  );
+}
+
+function authHeaders(): Record<string, string> {
+  const token = useAuthStore.getState().accessToken;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/** Encrypts in the browser and uploads only the ciphertext. */
+export async function uploadEncryptedMedia(
+  file: Blob,
+  filename: string
+): Promise<{ mediaId: string; url: string; e2ee: E2eeMediaInfo }> {
+  const { sealed, key } = await encryptMediaBytes(await file.arrayBuffer());
+  const send = () =>
+    fetch(`${GATEWAY_BASE_URL}/media/upload-encrypted`, {
+      method: "POST",
+      headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
+      body: sealed,
+    });
+  let res = await send();
+  if (res.status === 401) {
+    // One refresh and retry, like the phone's session interceptor.
+    await attemptTokenRefresh().catch(() => null);
+    res = await send();
+  }
+  if (!res.ok) throw new Error(`Encrypted upload failed (${res.status})`);
+  const body = (await res.json().catch(() => ({}))) as { data?: { mediaId?: string }; mediaId?: string };
+  const mediaId = body.data?.mediaId ?? body.mediaId;
+  if (!mediaId) throw new Error("Media upload returned no mediaId");
+  const url = `${GATEWAY_BASE_URL}/media/${encodeURIComponent(mediaId)}/file`;
+  const ext = extOf(filename);
+  // The sender already has the plain file: never download its own send.
+  decrypted.set(url, URL.createObjectURL(file));
+  return { mediaId, url, e2ee: { v: 1, k: key, ext } };
+}
+
+/**
+ * The sender writes its own API host into the URL (e.g. the emulator's
+ * 10.0.2.2). Fetch `/media/{id}/file` from this browser's gateway instead,
+ * like MediaAuth.onOwnServer on the phone.
+ */
+function onOwnServer(url: string): string {
+  const m = url.match(/\/media\/([^/?#]+)\/file/);
+  return m ? `${GATEWAY_BASE_URL}/media/${m[1]}/file` : url;
+}
+
+const decrypted = new Map<string, string>();
+const inFlight = new Map<string, Promise<string>>();
+
+async function loadDecrypted(url: string, keyB64: string, mime: string): Promise<string> {
+  const cached = decrypted.get(url);
+  if (cached) return cached;
+  let p = inFlight.get(url);
+  if (!p) {
+    p = (async () => {
+      const res = await fetch(onOwnServer(url), { headers: authHeaders() });
+      if (!res.ok) throw new Error(String(res.status));
+      const plain = await decryptMediaBytes(new Uint8Array(await res.arrayBuffer()), keyB64);
+      const obj = URL.createObjectURL(new Blob([plain], { type: mime }));
+      decrypted.set(url, obj);
+      return obj;
+    })().finally(() => inFlight.delete(url));
+    inFlight.set(url, p);
+  }
+  return p;
+}
+
+/**
+ * A playable/displayable URL for chat media. Encrypted media is downloaded and
+ * decrypted into a blob URL; `null` while that is in progress.
+ */
+export function useE2eeMediaSrc(
+  url: string | undefined,
+  e2ee: E2eeMediaInfo | undefined,
+  mimeFallback?: string
+): { src: string | undefined; failed: boolean } {
+  const key = e2ee?.k;
+  const mime = mimeForExt(e2ee?.ext, mimeFallback || "application/octet-stream");
+  const [state, setState] = useState<{ for?: string; src?: string; failed: boolean }>(() => ({
+    for: url,
+    src: url && key ? decrypted.get(url) : url,
+    failed: false,
+  }));
+  useEffect(() => {
+    if (!url || !key) {
+      setState({ for: url, src: url, failed: false });
+      return;
+    }
+    const cached = decrypted.get(url);
+    if (cached) {
+      setState({ for: url, src: cached, failed: false });
+      return;
+    }
+    let alive = true;
+    setState({ for: url, src: undefined, failed: false });
+    loadDecrypted(url, key, mime)
+      .then((src) => alive && setState({ for: url, src, failed: false }))
+      .catch(() => alive && setState({ for: url, src: undefined, failed: true }));
+    return () => {
+      alive = false;
+    };
+  }, [url, key, mime]);
+  if (state.for !== url) return { src: key ? decrypted.get(url ?? "") : url, failed: false };
+  return { src: state.src, failed: state.failed };
+}
+
+/**
+ * Chat media upload. 1:1 chats from a QR-linked browser are encrypted like the
+ * phone's; groups and channels keep the server upload (group E2EE is not on web).
+ */
+export async function uploadChatMedia(
+  file: Blob,
+  filename: string,
+  mimeType: string,
+  opts: { chatKind?: string; chatId?: string; hd?: boolean; compress?: boolean }
+): Promise<{ mediaId: string; url: string; e2ee?: E2eeMediaInfo; mimeType: string; fileSize: number }> {
+  const { mediaService, compressImage, getMaxSizeForMime } = await import("@/services/mediaService");
+  const { signalService } = await import("@/services/signal/signalService");
+  const direct = opts.chatKind !== "group" && opts.chatKind !== "channel";
+  if (!direct || !signalService.isActive()) {
+    const up = await mediaService.uploadFile(file, filename, mimeType, opts.chatId, undefined, {
+      hd: opts.hd,
+      compress: opts.compress,
+    });
+    return { mediaId: up.mediaId, url: up.url, mimeType: up.mimeType, fileSize: up.fileSize };
+  }
+  let blob = file;
+  let mime = (mimeType || file.type || "application/octet-stream").split(";")[0].trim();
+  let name = filename;
+  if (opts.compress !== false && mime.startsWith("image/") && mime !== "image/gif") {
+    const c = await compressImage(file, Boolean(opts.hd));
+    blob = c.blob;
+    mime = c.mimeType;
+    if (mime === "image/jpeg" && !/\.jpe?g$/i.test(name)) name = name.replace(/\.[^.]*$/, "") + ".jpg";
+  }
+  const max = getMaxSizeForMime(mime);
+  if (blob.size > max) {
+    throw new Error(
+      `File too large (${(blob.size / (1024 * 1024)).toFixed(1)} MB). Max allowed is ${Math.round(max / (1024 * 1024))} MB.`
+    );
+  }
+  if (!extOf(name)) {
+    const guess = Object.entries(MIME_BY_EXT).find(([, m]) => m === mime)?.[0];
+    if (guess) name = `${name}.${guess}`;
+  }
+  const up = await uploadEncryptedMedia(blob, name);
+  return { ...up, mimeType: mime, fileSize: blob.size };
+}

@@ -1,0 +1,1334 @@
+import { apiRequest, ApiError } from "@/services/apiClient";
+import {
+  DEFAULT_STICKER_PACKS,
+  indooDb,
+  type ChatKind,
+  type LocalChat,
+  type LocalMessage,
+  type RichMessageMeta,
+} from "@/db/indooDb";
+import {
+  ChannelSchema,
+  ChannelUpdateSchema,
+  ConversationDtoSchema,
+  ConversationListResponseSchema,
+  GroupMemberSchema,
+  GroupSchema,
+  PollResultsSchema,
+  RawMessageSchema,
+  type Channel,
+  type ConversationDto,
+  type Group,
+  type GroupMember,
+  type PollResults,
+} from "@/types/api";
+import {
+  applySignalToLocal,
+  decodeRichPayload,
+  encodeRichPayload,
+  normalizeRestMessage,
+  previewForMeta,
+  signalExtraOf,
+} from "@/services/messageCodec";
+import { signalService } from "@/services/signal/signalService";
+import { useAuthStore } from "@/store/useAuthStore";
+import { setUserReaction } from "@/lib/reactions";
+import { generateUuid } from "@/lib/utils";
+import { translate } from "@/lib/i18n";
+import { z } from "zod";
+
+function mapConversationToLocalChat(conv: ConversationDto, selfUserId: string): LocalChat {
+  const isGroup = conv.type?.toUpperCase() === "GROUP";
+  const selfMember = conv.members.find((m) => m.userId === selfUserId);
+  const peerMember = conv.members.find((m) => m.userId !== selfUserId) ?? conv.members[0];
+
+  const title =
+    conv.name ||
+    (isGroup ? "Group Chat" : peerMember?.displayName || "IndooChat User");
+
+  let preview = conv.lastMessagePreview || "";
+  if (preview) {
+    preview = decodeRichPayload(preview).decodedText;
+  }
+
+  const lastMessageAt = conv.lastMessageAt
+    ? Date.parse(conv.lastMessageAt) || Date.now()
+    : conv.createdAt
+      ? Date.parse(conv.createdAt) || Date.now()
+      : Date.now();
+
+  return {
+    id: conv.id,
+    kind: isGroup ? "group" : "direct",
+    title,
+    subtitle: isGroup ? `${conv.members.length} members` : undefined,
+    avatarUrl: conv.iconUrl || peerMember?.avatarThumbnailUrl || null,
+    peerUserId: isGroup ? null : peerMember?.userId ?? null,
+    lastMessagePreview: preview,
+    lastMessageAt,
+    lastMessageSenderId: conv.lastMessageSenderId ?? null,
+    unreadCount: selfMember?.unreadCount ?? 0,
+    isPinned: selfMember?.isPinned ?? false,
+    isMuted: selfMember?.isMuted ?? false,
+    isArchived: selfMember?.isArchived ?? false,
+    disappearingTtl: selfMember?.disappearingMessagesTtl ?? null,
+    memberCount: conv.members.length,
+    updatedAt: Date.now(),
+  };
+}
+
+let flushOutboxPromise: Promise<void> | null = null;
+const MAX_OUTBOX_RETRIES = 10;
+
+/** Per-chat "cleared before" mark, so a re-sync does not bring cleared history back. */
+const clearedKey = (chatId: string) => `indoochat-cleared-${chatId}`;
+function readClearedMark(chatId: string): { at: number; keepStarred: boolean } | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(clearedKey(chatId));
+    return raw ? (JSON.parse(raw) as { at: number; keepStarred: boolean }) : null;
+  } catch {
+    return null;
+  }
+}
+function writeClearedMark(chatId: string, keepStarred: boolean) {
+  try {
+    localStorage.setItem(clearedKey(chatId), JSON.stringify({ at: Date.now(), keepStarred }));
+  } catch {}
+}
+
+/** 4xx the server will keep refusing (not 401 refresh / 408 / 409 / 429). */
+function isPermanentSendError(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status >= 400 &&
+    err.status < 500 &&
+    ![401, 408, 409, 429].includes(err.status)
+  );
+}
+let outboxRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleOutboxRetry(delayMs: number) {
+  if (typeof window === "undefined" || outboxRetryTimer) return;
+  outboxRetryTimer = setTimeout(() => {
+    outboxRetryTimer = null;
+    void chatService.flushOutbox();
+  }, delayMs);
+}
+
+export const chatService = {
+  async ensureDefaultStickers(): Promise<void> {
+    const count = await indooDb.savedStickers.count();
+    if (count === 0) {
+      await indooDb.savedStickers.bulkPut(DEFAULT_STICKER_PACKS);
+    }
+  },
+
+  async syncChats(): Promise<LocalChat[]> {
+    const selfId = useAuthStore.getState().user?.userId || "";
+    const results: LocalChat[] = [];
+
+    try {
+      const convRes = await apiRequest(
+        "/conversations?limit=50",
+        { method: "GET" },
+        ConversationListResponseSchema
+      );
+      for (const conv of convRes.conversations) {
+        const local = mapConversationToLocalChat(conv, selfId);
+        const existing = await indooDb.chats.get(local.id);
+        const merged: LocalChat = {
+          ...existing,
+          ...local,
+          preferredTranslateLang: existing?.preferredTranslateLang ?? null,
+        };
+        results.push(merged);
+        // Upsert peer contacts into Dexie
+        for (const m of conv.members) {
+          if (m.userId !== selfId) {
+            await indooDb.contacts.put({
+              userId: m.userId,
+              displayName: m.displayName || "IndooChat User",
+              avatarUrl: m.avatarThumbnailUrl ?? null,
+              updatedAt: Date.now(),
+            });
+          }
+        }
+      }
+    } catch {
+      // Fallback to /chats endpoint if /conversations is unavailable
+      try {
+        const legacyConvs = await apiRequest<Array<{ id: string; participantIds: string[]; createdAt: string }>>(
+          "/chats",
+          { method: "GET" }
+        );
+        for (const c of legacyConvs) {
+          const peerId = c.participantIds.find((id) => id !== selfId) ?? c.participantIds[0];
+          const existing = await indooDb.chats.get(c.id);
+          results.push({
+            id: c.id,
+            kind: c.participantIds.length > 2 ? "group" : "direct",
+            title: existing?.title || (c.participantIds.length > 2 ? "Group Chat" : `Chat ${c.id.slice(0, 6)}`),
+            peerUserId: peerId ?? null,
+            lastMessagePreview: existing?.lastMessagePreview || "",
+            lastMessageAt: Date.parse(c.createdAt) || Date.now(),
+            unreadCount: existing?.unreadCount ?? 0,
+            isPinned: existing?.isPinned ?? false,
+            isMuted: existing?.isMuted ?? false,
+            isArchived: existing?.isArchived ?? false,
+            updatedAt: Date.now(),
+          });
+        }
+      } catch {
+        // Offline — return cached Dexie chats
+      }
+    }
+
+    // Also sync Channels
+    try {
+      const myChannels = await apiRequest(
+        "/users/me/channels",
+        { method: "GET" },
+        z.array(ChannelSchema)
+      );
+      for (const ch of myChannels) {
+        const existing = await indooDb.chats.get(ch.channelId);
+        results.push({
+          id: ch.channelId,
+          kind: "channel",
+          title: ch.name,
+          subtitle: `${ch.followerCount} followers`,
+          avatarUrl: ch.iconUrl ?? null,
+          lastMessagePreview: existing?.lastMessagePreview || "Channel updates",
+          lastMessageAt: existing?.lastMessageAt || Date.now() - 1000,
+          unreadCount: existing?.unreadCount ?? 0,
+          isPinned: existing?.isPinned ?? false,
+          isMuted: existing?.isMuted ?? false,
+          isArchived: existing?.isArchived ?? false,
+          memberCount: ch.followerCount,
+          isAdmin: ch.isAdmin ?? false,
+          isFollowing: true,
+          updatedAt: Date.now(),
+        });
+      }
+    } catch {
+      // Ignore if channel sync fails
+    }
+
+    if (results.length > 0) {
+      await indooDb.chats.bulkPut(results);
+    }
+
+    return indooDb.chats.toArray();
+  },
+
+  async syncMessages(chatId: string, kind: ChatKind = "direct"): Promise<LocalMessage[]> {
+    if (kind === "channel") {
+      try {
+        const updates = await apiRequest(
+          `/channels/${encodeURIComponent(chatId)}/updates`,
+          { method: "GET" },
+          z.array(ChannelUpdateSchema)
+        );
+        const mapped: LocalMessage[] = updates.map((u) => ({
+          id: u.id,
+          clientMessageId: u.id,
+          conversationId: chatId,
+          senderId: chatId,
+          ciphertext: u.text || "",
+          decodedText: u.text || (u.mediaUrl ? "Media update" : ""),
+          contentType: u.mediaUrl ? "image" : "text",
+          meta: u.mediaUrl
+            ? { kind: "image", text: u.text ?? undefined, mediaUrl: u.mediaUrl }
+            : { kind: "text", text: u.text ?? "" },
+          messageType: 2,
+          status: 2,
+          bucket: 0,
+          createdAt: Date.parse(u.postedAt) || Date.now(),
+        }));
+        if (mapped.length > 0) {
+          await indooDb.messages.bulkPut(mapped);
+        }
+        return mapped;
+      } catch {
+        return indooDb.messages.where("conversationId").equals(chatId).sortBy("createdAt");
+      }
+    }
+
+    try {
+      const res = await apiRequest<{ items?: unknown[]; nextCursor?: string | null }>(
+        `/chats/${encodeURIComponent(chatId)}/messages?limit=50`,
+        { method: "GET" }
+      );
+      const rawItems = Array.isArray(res) ? res : res.items ?? [];
+      const normalized: LocalMessage[] = [];
+      for (const item of rawItems) {
+        const parsed = RawMessageSchema.safeParse(item);
+        if (parsed.success) {
+          normalized.push(
+            await applySignalToLocal(normalizeRestMessage(parsed.data), signalExtraOf(item))
+          );
+        }
+      }
+      if (normalized.length > 0) {
+        const existingMsgs = await indooDb.messages
+          .where("conversationId")
+          .equals(chatId)
+          .toArray();
+        const existingById = new Map(existingMsgs.map((m) => [m.id, m]));
+
+        // Clean up confirmed optimistic IDs, outbox items, and stale duplicate pending rows
+        for (const msg of normalized) {
+          if (msg.clientMessageId && msg.clientMessageId !== msg.id) {
+            await indooDb.messages.delete(msg.clientMessageId);
+            await indooDb.pendingOutbox.delete(msg.clientMessageId);
+          }
+          for (const stale of existingMsgs) {
+            if (
+              stale.status < 0 &&
+              stale.id !== msg.id &&
+              stale.senderId === msg.senderId &&
+              stale.decodedText === msg.decodedText &&
+              Math.abs(stale.createdAt - msg.createdAt) < 300_000
+            ) {
+              await indooDb.messages.delete(stale.id);
+              await indooDb.pendingOutbox.delete(stale.clientMessageId || stale.id);
+            }
+          }
+        }
+
+        // Clear chat is local (the server keeps history): skip what was cleared.
+        const cleared = readClearedMark(chatId);
+        const merged = normalized
+          .filter(
+            (msg) =>
+              !cleared ||
+              msg.createdAt > cleared.at ||
+              (cleared.keepStarred && (msg.isStarred || existingById.get(msg.id)?.isStarred))
+          )
+          .map((msg) => {
+            const prev = existingById.get(msg.id);
+            return prev && prev.status > msg.status ? { ...msg, status: prev.status } : msg;
+          });
+        if (merged.length > 0) await indooDb.messages.bulkPut(merged);
+      }
+    } catch {
+      // Offline — serve directly from Dexie cache
+    }
+
+    return indooDb.messages.where("conversationId").equals(chatId).sortBy("createdAt");
+  },
+
+  async sendMessage(
+    chatId: string,
+    meta: RichMessageMeta,
+    options?: {
+      kind?: ChatKind;
+      mediaId?: string | null;
+      mediaKey?: string | null;
+      replyToMessageId?: string | null;
+    }
+  ): Promise<LocalMessage> {
+    const isOneToOne = options?.kind !== "group" && options?.kind !== "channel";
+    // Phones only read Signal-encrypted 1:1 messages. A browser that was not linked by QR
+    // has no Signal identity, and its plain envelope shows as "Waiting for this message"
+    // on the phone, so it must not send 1:1 messages at all.
+    if (isOneToOne && !signalService.isActive()) {
+      throw new Error(
+        translate(
+          "web_link_required_to_send",
+          undefined,
+          "Link this browser from your phone (You → Linked devices) to send messages."
+        )
+      );
+    }
+    const selfId = useAuthStore.getState().user?.userId || "me";
+    const clientMessageId = generateUuid();
+    // 1:1 chats from a linked web device are Signal-encrypted like the phone's
+    // (copies for the peer's and my other devices). Otherwise the old envelope.
+    let signalOut: { ciphertext: string; deviceCiphertexts: Record<string, string> } | null = null;
+    if (isOneToOne) {
+      const peerId = (await indooDb.chats.get(chatId))?.peerUserId ?? null;
+      if (peerId) {
+        signalOut = await signalService
+          .encryptOutgoing({ peerId, conversationId: chatId, clientMessageId, meta })
+          .catch(() => null);
+      }
+      // Never fall back to a plain envelope for a 1:1 chat: the phone can't read it.
+      if (!signalOut) {
+        throw new Error(
+          translate(
+            "web_encrypt_failed",
+            undefined,
+            "Couldn't encrypt this message. The other person's phone may need to open IndooChat. Try again."
+          )
+        );
+      }
+    }
+    const ciphertext = signalOut ? signalOut.ciphertext : encodeRichPayload(meta);
+    const decodedText = signalOut ? previewForMeta(meta) : decodeRichPayload(ciphertext).decodedText;
+    const now = Date.now();
+
+    const optimistic: LocalMessage = {
+      id: clientMessageId,
+      clientMessageId,
+      conversationId: chatId,
+      senderId: selfId,
+      ciphertext,
+      decodedText,
+      contentType: meta.kind,
+      meta,
+      messageType: 2,
+      mediaId: options?.mediaId ?? meta.mediaId ?? null,
+      mediaKey: options?.mediaKey ?? null,
+      replyToMessageId: options?.replyToMessageId ?? meta.replyTo?.id ?? null,
+      status: -1, // pending
+      bucket: 0,
+      createdAt: now,
+    };
+
+    await indooDb.messages.put(optimistic);
+    await indooDb.chats.update(chatId, {
+      lastMessagePreview: decodedText,
+      lastMessageAt: now,
+      lastMessageSenderId: selfId,
+      updatedAt: now,
+    });
+
+    if (options?.kind === "channel") {
+      try {
+        const posted = await apiRequest<{ updateId: string }>(
+          `/channels/${encodeURIComponent(chatId)}/updates`,
+          {
+            method: "POST",
+            body: {
+              text: meta.text ?? decodedText,
+              mediaKey: options?.mediaKey ?? null,
+              mediaType: meta.mimeType ?? null,
+            },
+          }
+        );
+        const confirmed: LocalMessage = {
+          ...optimistic,
+          id: posted.updateId || clientMessageId,
+          status: 1,
+        };
+        await indooDb.messages.delete(clientMessageId);
+        await indooDb.messages.put(confirmed);
+        return confirmed;
+      } catch (err) {
+        throw err;
+      }
+    }
+
+    const endpoint =
+      options?.kind === "group"
+        ? `/groups/${encodeURIComponent(chatId)}/messages`
+        : `/chats/${encodeURIComponent(chatId)}/messages`;
+
+    const cleanMediaKey =
+      options?.mediaKey && /^[A-Za-z0-9+/=]+$/.test(options.mediaKey) && options.mediaKey.length % 4 === 0
+        ? options.mediaKey
+        : null;
+
+    try {
+      let rawResponse: unknown;
+      if (options?.replyToMessageId && !signalOut) {
+        rawResponse = await apiRequest(
+          `/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(options.replyToMessageId)}/quote`,
+          {
+            method: "POST",
+            body: { ciphertext, clientMessageId },
+          }
+        ).catch(() =>
+          apiRequest(endpoint, {
+            method: "POST",
+            body: {
+              ciphertext,
+              message_type: 2,
+              media_key: cleanMediaKey,
+              media_id: options?.mediaId ?? meta.mediaId ?? null,
+              client_message_id: clientMessageId,
+              reply_to_message_id: options.replyToMessageId,
+            },
+          })
+        );
+      } else {
+        rawResponse = await apiRequest(endpoint, {
+          method: "POST",
+          body: {
+            ciphertext,
+            message_type: 2,
+            media_key: cleanMediaKey,
+            media_id: options?.mediaId ?? meta.mediaId ?? null,
+            client_message_id: clientMessageId,
+            ...(signalOut
+              ? {
+                  deviceCiphertexts: signalOut.deviceCiphertexts,
+                  reply_to_message_id: options?.replyToMessageId ?? null,
+                }
+              : {}),
+          },
+        });
+      }
+
+      const parsed = RawMessageSchema.safeParse(rawResponse);
+      const serverId =
+        parsed.success && (parsed.data.id || parsed.data.messageId)
+          ? (parsed.data.id ?? parsed.data.messageId)!
+          : clientMessageId;
+
+      const existingConfirmed = await indooDb.messages.get(serverId);
+      const confirmed: LocalMessage = {
+        ...optimistic,
+        id: serverId,
+        bucket: parsed.success ? parsed.data.bucket : 0,
+        status: Math.max(existingConfirmed?.status ?? 0, parsed.success ? parsed.data.status : 0),
+      };
+
+      if (signalOut) await signalService.rememberServerId(clientMessageId, serverId, chatId);
+      if (serverId !== clientMessageId) {
+        await indooDb.messages.delete(clientMessageId);
+      }
+      await indooDb.messages.put(confirmed);
+      return confirmed;
+    } catch (err) {
+      // A 4xx the server will keep refusing (blocked, not a member, rejected):
+      // show the red "!" at once; it stays in the outbox for a manual retry.
+      const refused = isPermanentSendError(err);
+      if (refused) await indooDb.messages.update(clientMessageId, { status: -2 });
+      // Save to Dexie offline outbox for automatic retry when reconnected
+      await indooDb.pendingOutbox.put({
+        clientMessageId,
+        conversationId: chatId,
+        ciphertext,
+        messageType: 2,
+        mediaId: options?.mediaId ?? meta.mediaId ?? null,
+        mediaKey: options?.mediaKey ?? null,
+        replyToMessageId: options?.replyToMessageId ?? null,
+        ...(signalOut ? { deviceCiphertexts: signalOut.deviceCiphertexts } : {}),
+        createdAt: now,
+        retries: refused ? MAX_OUTBOX_RETRIES : 0,
+      });
+      if (!refused) scheduleOutboxRetry(2500);
+      return refused ? { ...optimistic, status: -2 } : optimistic;
+    }
+  },
+
+  async flushOutbox(): Promise<void> {
+    if (flushOutboxPromise) return flushOutboxPromise;
+    flushOutboxPromise = (async () => {
+      if (!useAuthStore.getState().accessToken) return;
+      const pending = await indooDb.pendingOutbox.orderBy("createdAt").toArray();
+      let hasRemaining = false;
+      for (const item of pending) {
+        if (!useAuthStore.getState().accessToken) break;
+        const decodedItem = decodeRichPayload(item.ciphertext);
+        if (decodedItem.meta?.mediaUrl?.startsWith("blob:")) {
+          await indooDb.pendingOutbox.delete(item.clientMessageId);
+          continue;
+        }
+        if (item.retries >= MAX_OUTBOX_RETRIES) continue;
+        try {
+          // Avoid duplicate re-send if message already synced/confirmed via WS or REST
+          const existingInChat = await indooDb.messages
+            .where("conversationId")
+            .equals(item.conversationId)
+            .toArray();
+          const alreadyConfirmed = existingInChat.find(
+            (m) => m.clientMessageId === item.clientMessageId && m.id !== item.clientMessageId && m.status >= 0
+          );
+          if (alreadyConfirmed) {
+            await indooDb.messages.delete(item.clientMessageId);
+            await indooDb.pendingOutbox.delete(item.clientMessageId);
+            continue;
+          }
+
+          const sanitizedMediaKey =
+            item.mediaKey && /^[A-Za-z0-9+/=]+$/.test(item.mediaKey) && item.mediaKey.length % 4 === 0
+              ? item.mediaKey
+              : null;
+
+          const outboxChat = await indooDb.chats.get(item.conversationId);
+          const outboxIsGroup = outboxChat?.kind === "group" || outboxChat?.kind === "channel";
+          if (!outboxIsGroup && !item.deviceCiphertexts) {
+            // A queued 1:1 message without Signal copies is a plain envelope the phone
+            // can't read ("Waiting for this message"): never send it, show the red "!".
+            await indooDb.pendingOutbox.delete(item.clientMessageId);
+            await indooDb.messages.update(item.clientMessageId, { status: -2 });
+            continue;
+          }
+          const outboxEndpoint =
+            outboxChat?.kind === "group"
+              ? `/groups/${encodeURIComponent(item.conversationId)}/messages`
+              : `/chats/${encodeURIComponent(item.conversationId)}/messages`;
+          const raw = await apiRequest(outboxEndpoint, {
+            method: "POST",
+            body: {
+              ciphertext: item.ciphertext,
+              message_type: item.messageType,
+              media_key: sanitizedMediaKey,
+              media_id: item.mediaId ?? null,
+              client_message_id: item.clientMessageId,
+              reply_to_message_id: item.replyToMessageId ?? null,
+              ...(item.deviceCiphertexts ? { deviceCiphertexts: item.deviceCiphertexts } : {}),
+            },
+          });
+          const parsed = RawMessageSchema.safeParse(raw);
+          const serverId =
+            parsed.success && (parsed.data.id || parsed.data.messageId)
+              ? (parsed.data.id ?? parsed.data.messageId)!
+              : item.clientMessageId;
+          const existing = await indooDb.messages.get(item.clientMessageId);
+          const existingConfirmed = await indooDb.messages.get(serverId);
+          if (existing) {
+            if (serverId !== item.clientMessageId) {
+              await indooDb.messages.delete(item.clientMessageId);
+            }
+            await indooDb.messages.put({
+              ...existing,
+              id: serverId,
+              status: Math.max(existingConfirmed?.status ?? 0, parsed.success ? parsed.data.status : 0),
+              bucket: parsed.success ? parsed.data.bucket : existing.bucket,
+            });
+          }
+          await indooDb.pendingOutbox.delete(item.clientMessageId);
+        } catch (err) {
+          hasRemaining = true;
+          if (err instanceof ApiError && err.status === 409) {
+            // Rotate poisoned clientMessageId so retries don't keep hitting 409 Conflict
+            const freshId = generateUuid();
+            const existing = await indooDb.messages.get(item.clientMessageId);
+            await indooDb.pendingOutbox.delete(item.clientMessageId);
+            if (existing) {
+              await indooDb.messages.delete(item.clientMessageId);
+              await indooDb.messages.put({
+                ...existing,
+                id: freshId,
+                clientMessageId: freshId,
+              });
+            }
+            await indooDb.pendingOutbox.put({
+              ...item,
+              clientMessageId: freshId,
+              retries: item.retries + 1,
+            });
+          } else {
+            // Out of retries (or refused): the bubble shows the red "!" (tap to retry).
+            const giveUp = isPermanentSendError(err) || item.retries + 1 >= MAX_OUTBOX_RETRIES;
+            await indooDb.pendingOutbox.update(item.clientMessageId, {
+              retries: giveUp ? MAX_OUTBOX_RETRIES : item.retries + 1,
+            });
+            if (giveUp) await indooDb.messages.update(item.clientMessageId, { status: -2 });
+          }
+        }
+      }
+      if (hasRemaining && useAuthStore.getState().accessToken) {
+        scheduleOutboxRetry(5000);
+      }
+    })().finally(() => {
+      flushOutboxPromise = null;
+    });
+    return flushOutboxPromise;
+  },
+
+  /** Red "!" tapped: send a failed message again (message_bubble.dart onRetry). */
+  async retryFailedMessage(message: LocalMessage): Promise<boolean> {
+    const pending = await indooDb.pendingOutbox.get(message.clientMessageId || message.id);
+    if (!pending) return false;
+    await indooDb.messages.update(message.id, { status: -1 });
+    await indooDb.pendingOutbox.update(pending.clientMessageId, { retries: 0 });
+    await this.flushOutbox();
+    const after = await indooDb.messages.get(message.id);
+    return !after || after.status !== -2;
+  },
+
+  async editMessage(conversationId: string, message: LocalMessage, newText: string, translationMeta?: { translatedFrom?: string; translatedTo?: string; originalText?: string }): Promise<void> {
+    const nextMeta: RichMessageMeta = {
+      ...(message.meta ?? { kind: "text" }),
+      kind: message.meta?.kind ?? "text",
+      text: newText,
+      ...(translationMeta ?? {}),
+    };
+    const newCiphertext = encodeRichPayload(nextMeta);
+    const editedAt = new Date().toISOString();
+
+    await indooDb.messages.update(message.id, {
+      ciphertext: newCiphertext,
+      decodedText: newText,
+      meta: nextMeta,
+      editedAt,
+      isEdited: true,
+    });
+
+    await apiRequest(
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(message.id)}`,
+      {
+        method: "PUT",
+        body: { newCiphertext },
+      }
+    );
+  },
+
+  async deleteMessage(conversationId: string, messageId: string, deleteFor: "me" | "everyone") {
+    if (deleteFor === "me") {
+      await indooDb.messages.delete(messageId);
+    } else {
+      await indooDb.messages.update(messageId, {
+        isDeleted: true,
+        decodedText: "This message was deleted",
+      });
+    }
+    await apiRequest(
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}?deleteFor=${deleteFor}`,
+      { method: "DELETE" }
+    ).catch(() => undefined);
+  },
+
+  async forwardMessage(sourceConversationId: string, message: LocalMessage, targetConversationIds: string[]) {
+    const targets = targetConversationIds.slice(0, 5);
+    await apiRequest(
+      `/chats/${encodeURIComponent(sourceConversationId)}/messages/${encodeURIComponent(message.id)}/forward`,
+      {
+        method: "POST",
+        body: { targetConversationIds: targets },
+      }
+    ).catch(async () => {
+      for (const targetId of targets) {
+        await this.sendMessage(targetId, {
+          ...(message.meta ?? { kind: message.contentType, text: message.decodedText }),
+          forwarded: true,
+        });
+      }
+    });
+  },
+
+  async reactToMessage(conversationId: string, messageId: string, emoji: string) {
+    const selfId = useAuthStore.getState().user?.userId || "me";
+    const msg = await indooDb.messages.get(messageId);
+    if (msg) {
+      await indooDb.messages.update(messageId, {
+        reactions: setUserReaction(msg.reactions, selfId, emoji),
+      });
+    }
+    await apiRequest(
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/react`,
+      { method: "POST", body: { emoji } }
+    ).catch(() => undefined);
+  },
+
+  async removeReaction(conversationId: string, messageId: string) {
+    const selfId = useAuthStore.getState().user?.userId || "me";
+    const msg = await indooDb.messages.get(messageId);
+    if (msg?.reactions) {
+      const next: Record<string, string[]> = {};
+      for (const [emoji, users] of Object.entries(msg.reactions)) {
+        const filtered = users.filter((u) => u !== selfId);
+        if (filtered.length > 0) next[emoji] = filtered;
+      }
+      await indooDb.messages.update(messageId, { reactions: next });
+    }
+    await apiRequest(
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/react`,
+      { method: "DELETE" }
+    ).catch(() => undefined);
+  },
+
+  async starMessage(conversationId: string, messageId: string, star: boolean) {
+    await indooDb.messages.update(messageId, { isStarred: star });
+    await apiRequest(
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/star`,
+      { method: star ? "POST" : "DELETE" }
+    ).catch(() => undefined);
+  },
+
+  async shareLocation(
+    conversationId: string,
+    latitude: number,
+    longitude: number,
+    isLive: boolean,
+    liveDurationSeconds?: number,
+    address?: string
+  ): Promise<LocalMessage> {
+    const meta: RichMessageMeta = {
+      kind: isLive ? "live_location" : "location",
+      latitude,
+      longitude,
+      address,
+      isLive,
+      liveExpiresAt: isLive && liveDurationSeconds ? Date.now() + liveDurationSeconds * 1000 : undefined,
+      liveStopped: false,
+      text: address || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+    };
+
+    // Also notify backend location endpoint
+    apiRequest(`/chats/${encodeURIComponent(conversationId)}/messages/location`, {
+      method: "POST",
+      body: {
+        latitude,
+        longitude,
+        isLive,
+        liveDurationSeconds: liveDurationSeconds ?? null,
+      },
+    }).catch(() => undefined);
+
+    return this.sendMessage(conversationId, meta);
+  },
+
+  async updateLiveLocation(conversationId: string, messageId: string, latitude: number, longitude: number) {
+    const existing = await indooDb.messages.get(messageId);
+    if (existing?.meta) {
+      await indooDb.messages.update(messageId, {
+        meta: { ...existing.meta, latitude, longitude },
+      });
+    }
+    await apiRequest(
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/location`,
+      { method: "PUT", body: { latitude, longitude } }
+    ).catch(() => undefined);
+  },
+
+  async stopLiveLocation(conversationId: string, messageId: string) {
+    const existing = await indooDb.messages.get(messageId);
+    if (existing?.meta) {
+      await indooDb.messages.update(messageId, {
+        meta: { ...existing.meta, liveStopped: true, isLive: false },
+      });
+    }
+    await apiRequest(
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/location/live`,
+      { method: "DELETE" }
+    ).catch(() => undefined);
+  },
+
+  async markConversationRead(conversationId: string, lastReadMessageId?: string, messagesToMark: LocalMessage[] = []) {
+    await indooDb.chats.update(conversationId, { unreadCount: 0 });
+    if (lastReadMessageId) {
+      apiRequest(`/conversations/${encodeURIComponent(conversationId)}/read`, {
+        method: "POST",
+        body: { lastReadMessageId },
+      }).catch(() => undefined);
+    }
+    if (messagesToMark.length > 0) {
+      for (const m of messagesToMark) {
+        if (m.status < 2) {
+          await indooDb.messages.update(m.id, { status: 2 });
+        }
+      }
+      const byBucket = new Map<number, LocalMessage[]>();
+      for (const m of messagesToMark) {
+        const b = m.bucket ?? 0;
+        const list = byBucket.get(b) ?? [];
+        list.push(m);
+        byBucket.set(b, list);
+      }
+      for (const [bucket, bucketMsgs] of byBucket.entries()) {
+        apiRequest("/messages/read", {
+          method: "POST",
+          body: {
+            conversationId,
+            bucket,
+            messages: bucketMsgs.map((m) => ({ messageId: m.id, senderId: m.senderId })),
+          },
+        }).catch(() => undefined);
+      }
+    }
+  },
+
+  async updateChatSettings(
+    conversationId: string,
+    patch: { pin?: boolean; mute?: boolean; muteDurationSeconds?: number; archive?: boolean; disappearingMessagesTtl?: number }
+  ) {
+    await indooDb.chats.update(conversationId, {
+      ...(patch.pin !== undefined ? { isPinned: patch.pin } : {}),
+      ...(patch.mute !== undefined ? { isMuted: patch.mute } : {}),
+      ...(patch.archive !== undefined ? { isArchived: patch.archive } : {}),
+      ...(patch.disappearingMessagesTtl !== undefined ? { disappearingTtl: patch.disappearingMessagesTtl } : {}),
+    });
+
+    // Mute goes through the phone's route (group_info_actions.dart / chat_list_screen.dart):
+    // PUT /chats/{id}/mute {muted, muteUntil?}; muteUntil only for a timed mute.
+    if (patch.mute !== undefined) {
+      const muteUntil =
+        patch.mute && patch.muteDurationSeconds
+          ? new Date(Date.now() + patch.muteDurationSeconds * 1000).toISOString()
+          : undefined;
+      await apiRequest(`/chats/${encodeURIComponent(conversationId)}/mute`, {
+        method: "PUT",
+        body: { muted: patch.mute, ...(muteUntil ? { muteUntil } : {}) },
+      }).catch(() => undefined);
+    }
+
+    const { mute: _mute, muteDurationSeconds: _dur, ...rest } = patch;
+    void _mute;
+    void _dur;
+    if (Object.keys(rest).length > 0) {
+      await apiRequest(`/conversations/${encodeURIComponent(conversationId)}/settings`, {
+        method: "PUT",
+        body: rest,
+      }).catch(() => undefined);
+    }
+  },
+
+  async deleteChat(conversationId: string) {
+    writeClearedMark(conversationId, false);
+    await apiRequest(`/chats/${encodeURIComponent(conversationId)}`, {
+      method: "DELETE",
+    }).catch(() => undefined);
+    await indooDb.messages.where("conversationId").equals(conversationId).delete();
+    await indooDb.chats.delete(conversationId);
+  },
+
+  async clearChat(conversationId: string, keepStarred = false) {
+    writeClearedMark(conversationId, keepStarred);
+    await apiRequest(`/chats/${encodeURIComponent(conversationId)}/messages`, {
+      method: "DELETE",
+    }).catch(() => undefined);
+    if (keepStarred) {
+      const toDelete = await indooDb.messages
+        .where("conversationId")
+        .equals(conversationId)
+        .filter((m) => !m.isStarred)
+        .primaryKeys();
+      await indooDb.messages.bulkDelete(toDelete);
+    } else {
+      await indooDb.messages.where("conversationId").equals(conversationId).delete();
+    }
+    await indooDb.chats.update(conversationId, { lastMessagePreview: "", unreadCount: 0 });
+  },
+
+  async createDirectConversation(otherUserId: string): Promise<LocalChat> {
+    const conv = await apiRequest(
+      "/conversations/direct",
+      {
+        method: "POST",
+        body: { otherUserId },
+      },
+      ConversationDtoSchema
+    );
+    const selfId = useAuthStore.getState().user?.userId || "";
+    const local = mapConversationToLocalChat(conv, selfId);
+    await indooDb.chats.put(local);
+    return local;
+  },
+
+  async createGroup(name: string, description: string, memberIds: string[]): Promise<LocalChat> {
+    const grp = await apiRequest(
+      "/groups",
+      {
+        method: "POST",
+        body: { name, description: description || null, memberIds },
+      },
+      GroupSchema
+    );
+    const local: LocalChat = {
+      id: grp.id,
+      kind: "group",
+      title: grp.name,
+      subtitle: `${memberIds.length + 1} members`,
+      avatarUrl: grp.iconUrl ?? null,
+      lastMessagePreview: "Group created",
+      lastMessageAt: Date.now(),
+      unreadCount: 0,
+      isPinned: false,
+      isMuted: false,
+      isArchived: false,
+      memberCount: memberIds.length + 1,
+      isAdmin: true,
+      updatedAt: Date.now(),
+    };
+    await indooDb.chats.put(local);
+    return local;
+  },
+
+  async createChannel(name: string, description: string): Promise<LocalChat> {
+    const ch = await apiRequest(
+      "/channels",
+      {
+        method: "POST",
+        body: { name, description: description || null, isPrivate: false },
+      },
+      ChannelSchema
+    );
+    const local: LocalChat = {
+      id: ch.channelId,
+      kind: "channel",
+      title: ch.name,
+      subtitle: "0 followers",
+      avatarUrl: ch.iconUrl ?? null,
+      lastMessagePreview: "Channel created",
+      lastMessageAt: Date.now(),
+      unreadCount: 0,
+      isPinned: false,
+      isMuted: false,
+      isArchived: false,
+      memberCount: 0,
+      isAdmin: true,
+      isFollowing: true,
+      updatedAt: Date.now(),
+    };
+    await indooDb.chats.put(local);
+    return local;
+  },
+
+  async discoverChannels(): Promise<Channel[]> {
+    return apiRequest("/channels/discover?limit=20", { method: "GET" }, z.array(ChannelSchema));
+  },
+
+  async followChannel(channel: Channel) {
+    await apiRequest(`/channels/${encodeURIComponent(channel.channelId)}/follow`, {
+      method: "POST",
+    });
+    await indooDb.chats.put({
+      id: channel.channelId,
+      kind: "channel",
+      title: channel.name,
+      subtitle: `${channel.followerCount + 1} followers`,
+      avatarUrl: channel.iconUrl ?? null,
+      lastMessagePreview: "Following channel",
+      lastMessageAt: Date.now(),
+      unreadCount: 0,
+      isPinned: false,
+      isMuted: false,
+      isArchived: false,
+      memberCount: channel.followerCount + 1,
+      isFollowing: true,
+      updatedAt: Date.now(),
+    });
+  },
+
+  async searchUsers(query: string) {
+    const res = await apiRequest<{ items?: Array<{ userId?: string; id?: string; displayName?: string; phone?: string; avatarUrl?: string }> }>(
+      `/search/users?query=${encodeURIComponent(query)}&limit=15`,
+      { method: "GET" }
+    );
+    return (res.items ?? []).map((u) => ({
+      userId: u.userId || u.id || "",
+      displayName: u.displayName || u.phone || "IndooChat User",
+      phone: u.phone ?? null,
+      avatarUrl: u.avatarUrl ?? null,
+    }));
+  },
+
+  async getContacts() {
+    const res = await apiRequest<{ contacts?: Array<{ userId: string; displayName?: string; localName?: string; phone?: string; avatarUrl?: string; about?: string | null }> }>(
+      "/contacts",
+      { method: "GET" }
+    );
+    return res.contacts ?? [];
+  },
+
+  async syncContacts(phoneNumbers: string[], localNames?: Record<string, string>) {
+    return apiRequest("/contacts/sync", {
+      method: "POST",
+      body: { phoneNumbers, localNames: localNames ?? {} },
+    });
+  },
+
+  async inviteContact(phone: string) {
+    return apiRequest<{ sent: boolean; method: string }>("/contacts/invite", {
+      method: "POST",
+      body: { phone },
+    });
+  },
+
+  async createPoll(
+    conversationId: string,
+    question: string,
+    options: string[],
+    allowMultipleAnswers = false,
+    isAnonymous = false,
+    kind: ChatKind = "direct"
+  ): Promise<LocalMessage> {
+    const res = await apiRequest<{ pollId: string; messageId?: string }>(
+      `/chats/${encodeURIComponent(conversationId)}/messages/poll`,
+      {
+        method: "POST",
+        body: { question, options, allowMultipleAnswers, isAnonymous },
+      }
+    );
+    return this.sendMessage(
+      conversationId,
+      {
+        kind: "poll",
+        text: `Poll: ${question}`,
+        pollId: res.pollId,
+        pollQuestion: question,
+        pollOptions: options,
+        allowMultipleAnswers,
+        isAnonymous,
+      },
+      { kind }
+    );
+  },
+
+  async votePoll(conversationId: string, pollId: string, optionIds: string[]) {
+    return apiRequest(`/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(pollId)}/vote`, {
+      method: "POST",
+      body: { optionIds },
+    });
+  },
+
+  async getPollResults(conversationId: string, pollId: string): Promise<PollResults> {
+    return apiRequest(
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(pollId)}/results`,
+      { method: "GET" },
+      PollResultsSchema
+    );
+  },
+
+  async getDisappearingMessages(conversationId: string): Promise<{ enabled: boolean; ttlSeconds: number }> {
+    try {
+      return await apiRequest<{ enabled: boolean; ttlSeconds: number }>(
+        `/chats/${encodeURIComponent(conversationId)}/disappearing-messages`,
+        { method: "GET" }
+      );
+    } catch {
+      return { enabled: false, ttlSeconds: 0 };
+    }
+  },
+
+  async setDisappearingMessages(conversationId: string, ttlSeconds: number) {
+    await indooDb.chats.update(conversationId, { disappearingTtl: ttlSeconds });
+    return apiRequest(`/chats/${encodeURIComponent(conversationId)}/disappearing-messages`, {
+      method: "PUT",
+      body: { ttlSeconds },
+    });
+  },
+
+  async setChatLanguage(conversationId: string, targetLang: string | null) {
+    await indooDb.chats.update(conversationId, { preferredTranslateLang: targetLang });
+    return apiRequest(`/chats/${encodeURIComponent(conversationId)}/language`, {
+      method: "PUT",
+      body: { targetLang },
+    }).catch(() => undefined);
+  },
+
+  async toggleFavourite(conversationId: string, isFavourite: boolean) {
+    await indooDb.chats.update(conversationId, { isFavourite });
+  },
+
+  async getMessageStatus(conversationId: string, messageId: string, bucket = 0) {
+    return apiRequest<{ messageId: string; status: number; statusLabel: string; tick: string }>(
+      `/messages/${encodeURIComponent(messageId)}/status?conversationId=${encodeURIComponent(conversationId)}&bucket=${bucket}`,
+      { method: "GET" }
+    );
+  },
+
+  async getStarredMessages(): Promise<LocalMessage[]> {
+    try {
+      const res = await apiRequest<{ items?: unknown[] }>("/users/me/starred-messages?limit=50", {
+        method: "GET",
+      });
+      const list = Array.isArray(res) ? res : res.items ?? [];
+      const normalized: LocalMessage[] = [];
+      for (const item of list) {
+        const parsed = RawMessageSchema.safeParse(item);
+        if (parsed.success) {
+          normalized.push({ ...normalizeRestMessage(parsed.data), isStarred: true });
+        }
+      }
+      return normalized;
+    } catch {
+      return [];
+    }
+  },
+
+  async getChatMedia(conversationId: string) {
+    return apiRequest<unknown[]>(`/chats/${encodeURIComponent(conversationId)}/media`, {
+      method: "GET",
+    }).catch(() => []);
+  },
+
+  async getChatLinks(conversationId: string) {
+    return apiRequest<unknown[]>(`/chats/${encodeURIComponent(conversationId)}/links`, {
+      method: "GET",
+    }).catch(() => []);
+  },
+
+  async getChatDocuments(conversationId: string) {
+    return apiRequest<unknown[]>(`/chats/${encodeURIComponent(conversationId)}/documents`, {
+      method: "GET",
+    }).catch(() => []);
+  },
+
+  async getGroupDetails(groupId: string): Promise<Group | null> {
+    try {
+      return await apiRequest(`/groups/${encodeURIComponent(groupId)}`, { method: "GET" }, GroupSchema);
+    } catch {
+      return null;
+    }
+  },
+
+  /** group_chat_service.dart groupSendLockedProvider: none / adminsOnly / notParticipant. */
+  async getGroupSendLock(groupId: string): Promise<"none" | "adminsOnly" | "notParticipant"> {
+    try {
+      const selfId = useAuthStore.getState().user?.userId;
+      if (!selfId) return "none";
+      const raw = await apiRequest<unknown[]>(`/groups/${encodeURIComponent(groupId)}/members`, { method: "GET" });
+      const members = z.array(GroupMemberSchema).parse(raw);
+      const me = members.find((m) => m.userId === selfId);
+      if (!me) return "notParticipant";
+      const group = GroupSchema.safeParse(await apiRequest(`/groups/${encodeURIComponent(groupId)}`, { method: "GET" }));
+      if (group.success && group.data.onlyAdminsCanSend && me.role.toUpperCase() === "MEMBER") return "adminsOnly";
+      return "none";
+    } catch {
+      // Unknown (offline): show the box and let the server decide on send.
+      return "none";
+    }
+  },
+
+  async getGroupMembers(groupId: string): Promise<GroupMember[]> {
+    try {
+      const res = await apiRequest<unknown[]>(`/groups/${encodeURIComponent(groupId)}/members`, {
+        method: "GET",
+      });
+      return z.array(GroupMemberSchema).parse(res);
+    } catch {
+      return [];
+    }
+  },
+
+  async updateGroup(
+    groupId: string,
+    patch: {
+      name?: string;
+      description?: string;
+      onlyAdminsCanSend?: boolean;
+      onlyAdminsCanEditInfo?: boolean;
+      disappearingMessagesTtl?: number;
+      iconUrl?: string;
+      avatarThumbnailUrl?: string;
+    }
+  ) {
+    const res = await apiRequest(`/groups/${encodeURIComponent(groupId)}`, {
+      method: "PUT",
+      body: patch,
+    });
+    if (patch.name) {
+      await indooDb.chats.update(groupId, { title: patch.name });
+    }
+    return res;
+  },
+
+  async addGroupMembers(groupId: string, memberIds: string[]) {
+    return apiRequest(`/groups/${encodeURIComponent(groupId)}/members`, {
+      method: "POST",
+      body: { memberIds },
+    });
+  },
+
+  async removeGroupMember(groupId: string, userId: string) {
+    return apiRequest(`/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async promoteGroupMember(groupId: string, userId: string) {
+    return apiRequest(`/groups/${encodeURIComponent(groupId)}/promote/${encodeURIComponent(userId)}`, {
+      method: "POST",
+    });
+  },
+
+  async demoteGroupMember(groupId: string, userId: string) {
+    return apiRequest(`/groups/${encodeURIComponent(groupId)}/demote/${encodeURIComponent(userId)}`, {
+      method: "POST",
+    });
+  },
+
+  async leaveGroup(groupId: string) {
+    await apiRequest(`/groups/${encodeURIComponent(groupId)}/leave`, { method: "POST" });
+    await indooDb.chats.delete(groupId);
+  },
+
+  async createGroupInviteLink(groupId: string): Promise<{ inviteLink?: string; token?: string }> {
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://indoochat.app";
+    return apiRequest(`/groups/${encodeURIComponent(groupId)}/invite-link`, {
+      method: "POST",
+      body: { baseUrl: origin },
+    });
+  },
+
+  async revokeGroupInviteLink(groupId: string) {
+    return apiRequest(`/groups/${encodeURIComponent(groupId)}/invite-link`, {
+      method: "DELETE",
+    });
+  },
+
+  /**
+   * group_admin_sheets.dart joinGroupWithLink: POST /groups/join/{token}, then
+   * open the group's chat by its conversationId (chats are keyed by the
+   * conversation id, not the group id).
+   */
+  async joinGroupViaToken(token: string): Promise<LocalChat> {
+    const raw = token.trim();
+    const match = /\/(?:invite|join)\/([A-Za-z0-9_-]+)/.exec(raw);
+    const cleanToken = match ? match[1] : raw;
+    const grp = await apiRequest(
+      `/groups/join/${encodeURIComponent(cleanToken)}`,
+      { method: "POST" },
+      GroupSchema
+    );
+    const chatId = grp.conversationId || grp.id;
+    await this.syncChats().catch(() => undefined);
+    const synced = await indooDb.chats.get(chatId);
+    if (synced) return synced;
+    const local: LocalChat = {
+      id: chatId,
+      kind: "group",
+      title: grp.name,
+      subtitle: grp.description || "Group",
+      avatarUrl: grp.avatarThumbnailUrl ?? grp.iconUrl ?? null,
+      lastMessagePreview: "Joined via invite link",
+      lastMessageAt: Date.now(),
+      unreadCount: 0,
+      isPinned: false,
+      isMuted: false,
+      isArchived: false,
+      updatedAt: Date.now(),
+    };
+    await indooDb.chats.put(local);
+    return local;
+  },
+
+  async reportTarget(
+    target:
+      | { scope: "user"; userId: string }
+      | { scope: "message"; conversationId: string; messageId: string }
+      | { scope: "group"; groupId: string },
+    reason: string,
+    description?: string,
+    evidence?: { evidenceText: string; evidenceConsent: true }
+  ) {
+    if (target.scope === "user") {
+      return apiRequest(`/users/${encodeURIComponent(target.userId)}/report`, {
+        method: "POST",
+        body: { reason, description: description || null },
+      });
+    }
+    if (target.scope === "group") {
+      return apiRequest(`/groups/${encodeURIComponent(target.groupId)}/report`, {
+        method: "POST",
+        body: { reason, description: description || null },
+      });
+    }
+    return apiRequest(
+      `/chats/${encodeURIComponent(target.conversationId)}/messages/${encodeURIComponent(target.messageId)}/report`,
+      {
+        method: "POST",
+        body: { reason, description: description || null, ...(evidence ?? {}) },
+      }
+    );
+  },
+
+  async globalSearch(query: string, conversationId?: string) {
+    const qs = new URLSearchParams({ q: query, limit: "15" });
+    if (conversationId) qs.set("conversationId", conversationId);
+    return apiRequest<{
+      users?: Array<{ userId?: string; id?: string; displayName?: string; phone?: string; avatarUrl?: string }>;
+      groups?: Array<{ id: string; name: string; description?: string }>;
+      messages?: Array<{ id?: string; messageId?: string; conversationId?: string; ciphertext?: string }>;
+    }>(`/search?${qs.toString()}`, { method: "GET" });
+  },
+};
+

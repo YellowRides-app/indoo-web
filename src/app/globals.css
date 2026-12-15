@@ -1,0 +1,384 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   IndooChat Web Design System (mirrors Flutter IndooChatTheme tokens)
+   ========================================================================== */
+
+:root,
+[data-theme="serene_blue"] {
+  /* Backgrounds */
+  --bg-primary: #FFFFFF;
+  --bg-secondary: #F2F5FA;
+  --bg-tertiary: #EFF3F8;
+  --bg-input: #F2F5FA;
+  --bg-chip: #E3F2FD;
+
+  /* Bubbles */
+  --bubble-out-bg: #245EDB;
+  --bubble-out-text: #FFFFFF;
+  --bubble-in-bg: #FFFFFF;
+  --bubble-in-text: #17243B;
+  --bubble-in-border: #E1E7EF;
+  --bubble-shadow: rgba(0, 0, 0, .06);
+
+  /* Brand */
+  --primary: #245EDB;
+  --primary-dark: #1949B8;
+  --primary-light: #D3E2FF;
+  --accent: #245EDB;
+  --on-primary: #FFFFFF;
+  --error: #FF3B30;
+
+  /* Text */
+  --text-primary: #17243B;
+  --text-secondary: #526176;
+  --text-tertiary: #596A80;
+  --text-timestamp: #596A80;
+  --text-sender-name: #245EDB;
+  --text-link: #245EDB;
+
+  /* Translation pill */
+  --pill-bg: #E0F2F1;
+  --pill-text: #00695C;
+  --pill-border: #B2DFDB;
+  --pill-expanded-bg: #F0FDFB;
+
+  /* Navigation */
+  --nav-bg: #FFFFFF;
+  --nav-active: #245EDB;
+  --nav-inactive: #596A80;
+  --nav-badge-bg: #FF3B30;
+  --nav-badge-text: #FFFFFF;
+
+  /* App bar */
+  --appbar-bg: #FFFFFF;
+  --appbar-text: #17243B;
+  --appbar-icons: #596A80;
+  --appbar-border: #E4EAF2;
+
+  /* Input bar */
+  --inputbar-bg: #FFFFFF;
+  --input-field-bg: #F2F5FA;
+  --input-placeholder: #596A80;
+  --send-btn-bg: #245EDB;
+  --send-btn-icon: #FFFFFF;
+
+  /* Ticks */
+  --tick-sent: #596A80;
+  --tick-delivered: #596A80;
+  --tick-read: #245EDB;
+
+  /* System message / date chip */
+  --sys-msg-bg: #E4EAF2;
+  --sys-msg-text: #526176;
+
+  /* Chat list */
+  --chatlist-bg: #FFFFFF;
+  --chatlist-item-bg: #FFFFFF;
+  --chatlist-divider: #E4EAF2;
+  --chatlist-active: #F2F5FA;
+  --unread-bg: #245EDB;
+  --unread-text: #FFFFFF;
+  --online: #4CAF50;
+
+  /* Pro / promo / badges */
+  --pro-gold: #FFD700;
+  --pro-gold-light: #FFF9DB;
+  --promo-bg: #245EDB;
+  --promo-text: #FFFFFF;
+  --promo-cta: #FFFFFF;
+  --badge-primary-bg: rgba(91, 141, 239, .10);
+  --badge-primary-text: #245EDB;
+  --badge-primary-border: rgba(91, 141, 239, .20);
+
+  /* Quick-reply chips */
+  --chip-green-bg: #E8F5E9;
+  --chip-green-text: #2E7D32;
+  --chip-orange-bg: #FFF3E0;
+  --chip-orange-text: #E65100;
+  --chip-blue-bg: #E3F2FD;
+  --chip-blue-text: #1565C0;
+
+  /* Chat background pattern (dots) */
+  --pattern-color: #91A4BD;
+  --pattern-opacity: .035;
+  --pattern-spacing: 18px;
+  --pattern-size: 1.5px;
+
+  /* Shadows */
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, .06);
+  --shadow-bubble-in: 0 2px 8px rgba(0, 0, 0, .06);
+  --shadow-bubble-out: 0 1px 4px rgba(36, 94, 219, .06);
+  --shadow-modal: 0 4px 16px rgba(0, 0, 0, .25);
+
+  /* Spacing & Radius & Component Sizes */
+  --sp-1: 1px;
+  --sp-2: 2px;
+  --sp-4: 4px;
+  --sp-6: 6px;
+  --sp-8: 8px;
+  --sp-10: 10px;
+  --sp-12: 12px;
+  --sp-16: 16px;
+  --sp-20: 20px;
+  --sp-24: 24px;
+  --sp-32: 32px;
+  --sp-40: 40px;
+  --sp-48: 48px;
+  --screen-padding: 16px;
+
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+  --r-card: 12px;
+  --r-bubble: 18px;
+  --r-bubble-tail: 4px;
+  --r-input: 24px;
+  --r-button: 24px;
+  --r-chip: 18px;
+  --r-pill-translate: 13px;
+  --r-sheet: 24px;
+  --r-modal: 24px;
+  --r-badge: 10px;
+
+  --appbar-h: 56px;
+  --navbar-h: 56px;
+  --inputbar-h: 56px;
+  --input-field-h: 46px;
+  --chatlist-item-h: 72px;
+  --send-btn: 42px;
+  --icon-btn: 44px;
+  --avatar-xs: 32px;
+  --avatar-sm: 40px;
+  --avatar-md: 48px;
+  --avatar-lg: 64px;
+  --avatar-xl: 96px;
+  --online-dot: 12px;
+  --chip-h: 36px;
+  --icon-xs: 16px;
+  --icon-sm: 20px;
+  --icon-md: 24px;
+  --icon-lg: 28px;
+  --icon-xl: 36px;
+  --nav-icon: 24px;
+  --bubble-pad-h: 12px;
+  --bubble-pad-v: 9px;
+
+  --ease-glass: cubic-bezier(0.2, 0.9, 0.25, 1.08);
+  --t-instant: 50ms;
+  --t-fast: 150ms;
+  --t-medium: 250ms;
+  --t-standard: 300ms;
+  --t-slow: 400ms;
+  --t-veryslow: 600ms;
+}
+
+[data-theme="serene_blue_dark"] {
+  --bg-primary: #101923;
+  --bg-secondary: #1A2735;
+  --bg-tertiary: #0C141E;
+  --bg-input: #1A2735;
+
+  --bubble-out-bg: #244D8F;
+  --bubble-out-text: #FFFFFF;
+  --bubble-in-bg: #202E3E;
+  --bubble-in-text: #E8EDF2;
+  --bubble-in-border: #304155;
+
+  --primary: #8AB4FF;
+  --primary-dark: #3D6FD4;
+  --primary-light: #8FB3F5;
+  --accent: #8AB4FF;
+  --on-primary: #101923;
+
+  --text-primary: #E8EDF2;
+  --text-secondary: #B0BEC5;
+  --text-tertiary: #9BAEC3;
+  --text-timestamp: #A6B7CA;
+  --text-sender-name: #8AB4FF;
+  --text-link: #64B5F6;
+
+  --pill-bg: #1A2735;
+  --pill-text: #BDD0E7;
+  --pill-border: #253848;
+  --pill-expanded-bg: #101923;
+
+  --nav-bg: #101923;
+  --nav-active: #8AB4FF;
+  --nav-inactive: #9BAEC3;
+  --nav-badge-bg: #8AB4FF;
+  --nav-badge-text: #101923;
+
+  --appbar-bg: #101923;
+  --appbar-text: #E8EDF2;
+  --appbar-icons: #A6B7CA;
+  --appbar-border: #1A2735;
+
+  --inputbar-bg: #101923;
+  --input-field-bg: #1A2735;
+  --input-placeholder: #9BAEC3;
+  --send-btn-bg: #8AB4FF;
+  --send-btn-icon: #101923;
+
+  --tick-sent: #8EB4E0;
+  --tick-delivered: #8EB4E0;
+  --tick-read: #64B5F6;
+
+  --sys-msg-bg: #1A2735;
+  --sys-msg-text: #9BAEC3;
+
+  --chatlist-bg: #101923;
+  --chatlist-item-bg: #101923;
+  --chatlist-divider: #1A2735;
+  --chatlist-active: #1A2735;
+  --unread-bg: #8AB4FF;
+  --unread-text: #101923;
+  --online: #00D4AA;
+
+  --chip-green-bg: #1B3A2D;
+  --chip-green-text: #4CAF50;
+  --chip-orange-bg: #3D2614;
+  --chip-orange-text: #FF8A65;
+  --chip-blue-bg: #1A2B3D;
+  --chip-blue-text: #64B5F6;
+
+  --pattern-color: #1D3347;
+  --pattern-spacing: 24px;
+  --pattern-size: 2px;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --r-bubble: 20px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: "Google Sans", "Product Sans", var(--font-roboto), Roboto, system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+  letter-spacing: 0;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--primary) 25%, transparent);
+  color: var(--text-primary);
+}
+
+input,
+textarea {
+  caret-color: var(--primary);
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-tertiary) 28%, transparent);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-tertiary) 48%, transparent);
+}
+
+/* IndooChat Canvas dot grid */
+.chat-canvas {
+  background-color: var(--bg-tertiary);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--pattern-color) calc(var(--pattern-opacity) * 100%), transparent)
+      calc(var(--pattern-size) / 2),
+    transparent calc(var(--pattern-size) / 2 + 0.5px)
+  );
+  background-size: var(--pattern-spacing) var(--pattern-spacing);
+}
+
+/* Message Bubbles */
+.bubble {
+  padding: var(--bubble-pad-v) var(--bubble-pad-h);
+  font-size: 16px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.bubble.in {
+  background: var(--bubble-in-bg);
+  color: var(--bubble-in-text);
+  border-start-start-radius: var(--r-bubble);
+  border-start-end-radius: var(--r-bubble);
+  border-end-end-radius: var(--r-bubble);
+  border-end-start-radius: var(--r-bubble-tail);
+  box-shadow: var(--shadow-bubble-in);
+  border: 0.5px solid var(--bubble-in-border);
+}
+
+.bubble.out {
+  background: var(--bubble-out-bg);
+  color: var(--bubble-out-text);
+  border-start-start-radius: var(--r-bubble);
+  border-start-end-radius: var(--r-bubble);
+  border-end-end-radius: var(--r-bubble-tail);
+  border-end-start-radius: var(--r-bubble);
+  box-shadow: var(--shadow-bubble-out);
+  margin-inline-start: auto;
+}
+
+@keyframes indoo-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-secondary) 25%,
+    color-mix(in srgb, var(--bg-secondary) 70%, var(--bg-primary)) 50%,
+    var(--bg-secondary) 75%
+  );
+  background-size: 200% 100%;
+  animation: indoo-shimmer 1.4s infinite linear;
+}
+
+[data-theme$="_dark"] .bubble.in {
+  border: 1px solid var(--bubble-in-border);
+}
+
+/* Touch / click feedback */
+.indoo-pressable {
+  transition: transform 120ms var(--ease-glass), background-color 150ms ease, opacity 150ms ease;
+}
+
+.indoo-pressable:active {
+  transform: scale(0.96);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

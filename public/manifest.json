@@ -1,0 +1,17 @@
+{
+  "name": "IndooChat Web",
+  "short_name": "IndooChat",
+  "description": "Production-grade IndooChat Web client with E2EE, live translation, voice notes, and calls",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090b0f",
+  "theme_color": "#0ea5e9",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
+
