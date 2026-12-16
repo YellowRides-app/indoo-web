@@ -622,13 +622,17 @@ class SignalService {
     const r = await this.ready();
     if (!r) return undecryptable();
     const { store, session } = r;
-    const groupId = wire.groupId || msg.conversationId;
+    // The key must be this conversation's: a member's key from another group
+    // must not place a message here.
+    if (wire.groupId && wire.groupId !== msg.conversationId) return undecryptable();
+    const groupId = msg.conversationId;
 
     const result = await this.exclusive(async (): Promise<ResolvedContent | "missing" | null> => {
       for (const id of [msg.id, msg.clientMessageId]) {
         if (!id) continue;
         const row = await store.getPlaintext(id);
-        if (row) {
+        // Ids come from the sender: only reuse plaintext cached for this chat.
+        if (row && row.conversationId === msg.conversationId) {
           if (id !== msg.id) await store.putPlaintext([msg.id], msg.conversationId, row.plaintext);
           return contentFromPlaintext(row.plaintext);
         }
