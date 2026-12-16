@@ -83,7 +83,7 @@ export function AppNavRail() {
             className="indoo-pressable flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--bg-secondary)] shadow-xs"
             title="IndooChat"
           >
-            <img src="/Indoochat.svg" alt="IndooChat" className="h-7 w-7 object-contain" />
+            <img src="/logo.png" alt="IndooChat" className="h-8 w-8 rounded-[9px] object-cover" />
           </button>
 
           <div className="mt-1 flex flex-col items-center gap-2">

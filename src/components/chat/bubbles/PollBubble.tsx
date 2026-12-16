@@ -137,21 +137,32 @@ export function PollBubble({ message, isOwn }: { message: LocalMessage; isOwn: b
   const [sheetOpen, setSheetOpen] = useState(false);
   const [grow, setGrow] = useState(false);
 
+  // Ballots by the sender's client id, the same store the phone uses.
+  const cid = message.clientMessageId || message.id;
+  const optionTexts = message.meta?.pollOptions ?? [];
+  const optionKey = optionTexts.join("\u0001");
+  const loadResults = () => chatService.getPollBallots(message.conversationId, cid, optionTexts, selfId);
+
   useEffect(() => {
-    if (!pollId) return;
+    if (!cid || optionTexts.length === 0) return;
     let alive = true;
-    chatService
-      .getPollResults(message.conversationId, pollId)
+    const load = () =>
+      loadResults()
       .then((r) => {
         if (!alive) return;
         setResults(r);
         setLoadFailed(false);
       })
       .catch(() => alive && setLoadFailed(true));
+    load();
+    // Votes arrive by polling, like the phone (every 4 s while visible).
+    const timer = setInterval(load, 4000);
     return () => {
       alive = false;
+      clearInterval(timer);
     };
-  }, [message.conversationId, pollId, pollVersion]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message.conversationId, cid, optionKey, selfId, pollVersion]);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setGrow(true));
@@ -178,7 +189,7 @@ export function PollBubble({ message, isOwn }: { message: LocalMessage; isOwn: b
   const creator = isOwn ? t("common_you") : message.senderName || undefined;
 
   const vote = async (optionId: string) => {
-    if (!pollId || voting || results?.isClosed || optionId.startsWith("opt-")) return;
+    if (!cid || voting || results?.isClosed || optionId.startsWith("opt-")) return;
     const selected = new Set(myVote);
     const remove = selected.has(optionId);
     if (!allowMultiple) selected.clear();
@@ -186,8 +197,8 @@ export function PollBubble({ message, isOwn }: { message: LocalMessage; isOwn: b
     else selected.add(optionId);
     setVoting(true);
     try {
-      await chatService.votePoll(message.conversationId, pollId, [...selected]);
-      setResults(await chatService.getPollResults(message.conversationId, pollId));
+      await chatService.votePollBallot(message.conversationId, cid, [...selected]);
+      setResults(await loadResults());
       setLoadFailed(false);
     } catch {
       useChatStore.getState().showToast(t("chat_vote_could_not_be_saved"));

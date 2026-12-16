@@ -170,7 +170,7 @@
   "web_image_preview": "Image Preview",
   "web_image_preview_alt": "Preview",
   "web_invite_copied": "Invite message copied",
-  "web_keep_signed_in": "Keep me signed in",
+  "web_keep_signed_in": "Stay logged in on this browser",
   "web_link_a_device": "Link a device",
   "web_link_declined": "Link request was declined on your phone.",
   "web_link_with_phone": "Link with phone number",
@@ -198,7 +198,7 @@
   "web_login_footer": "IndooChat Web • Connected to {url}",
   "web_login_linked_devices": "Linked devices",
   "web_login_offline_note": "Your messages, media, and calls are synchronized locally via IndexedDB for instant offline-first loading.",
-  "web_login_phone_title": "Sign in with Phone Number",
+  "web_login_phone_title": "Log in with phone number",
   "web_login_qr_subtitle": "Your chats, translation and calls, now on a bigger screen.",
   "web_login_qr_title": "Use IndooChat on your computer",
   "web_login_secured_by": "Secured by IndooChat JWE + Signal PreKeys",
@@ -380,5 +380,10 @@
   "web_voice_preset_clear": "Clear",
   "web_voice_preset_natural": "Natural",
   "web_voice_preset_warm": "Warm",
-  "web_wallpaper_dimming": "Wallpaper dimming"
+  "web_wallpaper_dimming": "Wallpaper dimming",
+  "web_login_scan_title": "Scan to log in",
+  "web_login_e2ee_note": "Your personal messages are end-to-end encrypted",
+  "web_terms_privacy": "Terms & Privacy Policy",
+  "web_choose_language": "Choose language",
+  "web_otp_resend_in": "Resend code in {time}"
 }

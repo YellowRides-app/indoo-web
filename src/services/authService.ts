@@ -113,6 +113,7 @@ export const authService = {
         headers: {
           "X-Device-Id": deviceId,
           "X-Platform": "web",
+          "X-Device-Name": browserDeviceName(),
         },
         body: {
           phone,

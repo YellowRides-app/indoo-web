@@ -132,6 +132,13 @@ export function MessageComposer({
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  // Reply / edit picked from a message menu: put the cursor in the box (like WhatsApp).
+  const replyFocusKey = replyingTo?.id ?? null;
+  useEffect(() => {
+    if (!replyFocusKey) return;
+    const t = setTimeout(() => textareaRef.current?.focus(), 50);
+    return () => clearTimeout(t);
+  }, [replyFocusKey]);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSentAtRef = useRef<number>(0);
 

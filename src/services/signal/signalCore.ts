@@ -28,7 +28,7 @@ export interface DeviceBundleJson {
   one_time_pre_key?: { key_id: number; public_key: string } | null;
 }
 
-/** Body of POST /keys/pre-keys and POST /keys/devices/pre-keys. */
+/** Body of POST /keys/pre-keys (the gateway files it under this device by the token's `did`). */
 export interface KeyBundleUpload {
   registration_id: number;
   identity_key: string;

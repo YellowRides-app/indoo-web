@@ -114,8 +114,8 @@ export function SupportScreen() {
         <SettingsHeader icon={MessageQuestion} color="var(--primary)" title={t("profile_we_re_here_for_you")} subtitle={t("profile_our_expert_team_and_extensive")} />
         <div className="mt-8">
           <SettingsSection title={t("profile_help_resources")}>
-            <SettingsItem icon={MessageQuestion} title={t("profile_help_center")} trailing="Visit" />
-            <SettingsItem icon={InfoCircle} title={t("profile_indoochat_faq")} trailing="Open" />
+            <SettingsItem icon={MessageQuestion} title={t("profile_help_center")} trailing="Visit" onClick={() => window.open("https://www.indoochat.com", "_blank", "noopener")} />
+            <SettingsItem icon={InfoCircle} title={t("profile_indoochat_faq")} trailing="Open" onClick={() => window.open("https://www.indoochat.com", "_blank", "noopener")} />
             <SettingsItem icon={SmsTracking} title={t("profile_contact_support")} trailing="Write" isLast />
           </SettingsSection>
         </div>
@@ -131,7 +131,7 @@ export function SupportScreen() {
             <StatusUp size={28} color="color-mix(in srgb, var(--primary) 40%, transparent)" />
           </span>
           <p className="mt-3 text-[14px] font-bold text-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)]">{t("profile_indoochat_messenger")}</p>
-          <p className="text-[12px] text-[color-mix(in_srgb,var(--text-tertiary)_50%,transparent)]">{t("profile_version_3_4_0_9281")}</p>
+          <p className="text-[12px] text-[color-mix(in_srgb,var(--text-tertiary)_50%,transparent)]">IndooChat Web</p>
         </div>
       </Column>
       <LegalSheet type={legal} onClose={() => setLegal(null)} />

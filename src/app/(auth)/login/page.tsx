@@ -10,12 +10,12 @@ import { motion, AnimatePresence } from "motion/react";
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Globe,
   Loader2,
   Lock,
-  Phone,
-  QrCode,
   RefreshCw,
-  ShieldCheck,
   Smartphone,
 } from "lucide-react";
 import { authService } from "@/services/authService";
@@ -23,6 +23,9 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/services/apiClient";
 import { ThemeToggle } from "@/components/common/ThemeToggle";
 import { useT } from "@/lib/i18n";
+import { APP_LOCALES } from "@/services/i18nService";
+import { COUNTRIES, dialOf, flagOf } from "@/lib/countries";
+import { useChatStore } from "@/store/useChatStore";
 
 /** English fallbacks for the zod messages below (they store i18n keys). */
 const VALIDATION_FALLBACKS: Record<string, string> = {
@@ -44,15 +47,6 @@ function withBold(template: string, values: Record<string, string>) {
   });
 }
 
-const COUNTRY_CODES = [
-  { code: "+91", label: "India (+91)", flag: "🇮🇳" },
-  { code: "+1", label: "USA / Canada (+1)", flag: "🇺🇸" },
-  { code: "+44", label: "UK (+44)", flag: "🇬🇧" },
-  { code: "+971", label: "UAE (+971)", flag: "🇦🇪" },
-  { code: "+65", label: "Singapore (+65)", flag: "🇸🇬" },
-  { code: "+61", label: "Australia (+61)", flag: "🇦🇺" },
-  { code: "+49", label: "Germany (+49)", flag: "🇩🇪" },
-];
 
 const phoneSchema = z.object({
   countryCode: z.string().min(2),
@@ -83,6 +77,8 @@ type ProfileSetupValues = z.infer<typeof profileSetupSchema>;
 
 export default function LoginPage() {
   const t = useT();
+  const appLang = useChatStore((s) => s.appLang);
+  const setAppLang = useChatStore((s) => s.setAppLang);
   const router = useRouter();
   const accessToken = useAuthStore((s) => s.accessToken);
   const isHydrated = useAuthStore((s) => s.isHydrated);
@@ -108,7 +104,7 @@ export default function LoginPage() {
 
   const phoneForm = useForm<PhoneFormValues>({
     resolver: zodResolver(phoneSchema),
-    defaultValues: { countryCode: "+91", phoneNumber: "" },
+    defaultValues: { countryCode: "IN", phoneNumber: "" },
   });
 
   const otpForm = useForm<OtpFormValues>({
@@ -236,7 +232,7 @@ export default function LoginPage() {
     setBusy(true);
     setErrorMsg(null);
     setInfoMsg(null);
-    const normalized = `${values.countryCode}${values.phoneNumber}`;
+    const normalized = `${dialOf(values.countryCode)}${values.phoneNumber}`;
     try {
       const res = await authService.sendOtp(normalized);
       setFullPhone(normalized);
@@ -290,7 +286,7 @@ export default function LoginPage() {
 
   const onDevQuickLogin = async (overridePhone?: string, presetDisplayName?: string) => {
     const rawNumber = phoneForm.getValues("phoneNumber") || "9999999999";
-    const code = phoneForm.getValues("countryCode") || "+91";
+    const code = dialOf(phoneForm.getValues("countryCode") || "IN");
     const target = overridePhone || `${code}${rawNumber}`;
     setBusy(true);
     setErrorMsg(null);
@@ -333,140 +329,91 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="chat-canvas relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 py-8 text-[var(--text-primary)] transition-colors">
-      {/* Top brand bar */}
-      <header className="relative z-10 mb-6 flex w-full max-w-4xl items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <img
-            src="/logo.png"
-            alt="IndooChat Logo"
-            className="h-10 w-auto object-contain"
-          />
-          <div>
-            <span className="text-[18px] font-bold tracking-tight text-[var(--text-primary)]">IndooChat</span>
-            <span className="ml-2 rounded-[10px] border border-[var(--badge-primary-border)] bg-[var(--badge-primary-bg)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--badge-primary-text)]">
-              {t("web_badge_web", undefined, "Web")}
-            </span>
-          </div>
+    <div className="chat-canvas relative flex min-h-screen flex-col items-center px-4 pb-8 text-[var(--text-primary)] transition-colors">
+      <header className="relative z-10 flex w-full max-w-6xl items-center justify-between py-5">
+        <div className="flex items-center gap-2.5">
+          <img src="/logo.png" alt="IndooChat" className="h-9 w-9 rounded-[10px] object-contain" />
+          <span className="text-[20px] font-semibold tracking-tight text-[var(--primary)]">IndooChat</span>
         </div>
-
-        <div className="flex items-center gap-3">
-          <div className="hidden items-center gap-2 text-[12px] text-[var(--text-secondary)] sm:flex">
-            <Lock className="h-3.5 w-3.5 text-[var(--primary)]" />
-            <span>{t("calls_incoming_e2e")}</span>
-          </div>
+        <div className="flex items-center gap-2">
+          <label className="indoo-pressable relative inline-flex h-[40px] items-center gap-2 rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] pl-3.5 pr-8 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--chatlist-active)]">
+            <Globe className="h-[18px] w-[18px] text-[var(--primary)]" />
+            <select
+              aria-label={t("web_choose_language", undefined, "Choose language")}
+              value={(appLang || "en").split(/[-_]/)[0]}
+              onChange={(e) => void setAppLang(e.target.value)}
+              className="absolute inset-0 cursor-pointer opacity-0"
+            >
+              {APP_LOCALES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.nativeName}{l.nativeName !== l.name ? ` (${l.name})` : ""}
+                </option>
+              ))}
+            </select>
+            <span>{APP_LOCALES.find((l) => l.code === (appLang || "en").split(/[-_]/)[0])?.nativeName ?? "English"}</span>
+            <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-[var(--text-secondary)]" />
+          </label>
           <ThemeToggle variant="pill" />
         </div>
       </header>
 
-      {/* Main Split-Screen Card */}
       <motion.main
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
-        className="relative z-10 w-full max-w-4xl overflow-hidden rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] shadow-[var(--shadow-modal)]"
+        className={`relative z-10 mt-6 w-full ${mode === "qr" ? "max-w-[1000px]" : "max-w-[560px]"} rounded-[32px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] px-8 py-10 shadow-[var(--shadow-card)] md:px-14 md:py-12`}
       >
-        <div className="grid grid-cols-1 md:grid-cols-12">
-          {/* Left Panel: Instructions & Branding */}
-          <div className="flex flex-col justify-between border-b border-[var(--appbar-border)] bg-[var(--bg-secondary)] p-8 md:col-span-6 md:border-b-0 md:border-r">
-            <div>
-              <div className="mb-6 flex items-center gap-3">
-                <img
-                  src="/logo.png"
-                  alt="IndooChat"
-                  className="h-9 w-auto object-contain"
-                />
-              </div>
+        <div className={mode === "qr" ? "flex flex-col gap-10 md:flex-row md:items-start md:justify-between" : "flex flex-col gap-8"}>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[32px] font-normal tracking-tight text-[var(--text-primary)] md:text-[36px]">
+              {mode === "qr"
+                ? t("web_login_scan_title", undefined, "Scan to log in")
+                : t("web_login_phone_title", undefined, "Log in with phone number")}
+            </h1>
 
-              <h1 className="text-[24px] font-semibold tracking-tight text-[var(--text-primary)]">
-                {mode === "qr"
-                  ? t("web_login_qr_title", undefined, "Use IndooChat on your computer")
-                  : t("web_login_phone_title", undefined, "Sign in with Phone Number")}
-              </h1>
-              <p className="mt-2 text-[14px] leading-relaxed text-[var(--text-secondary)]">
-                {mode === "qr"
-                  ? `${t("onboarding_welcome_tagline")} ${t("web_login_qr_subtitle", undefined, "Your chats, translation and calls, now on a bigger screen.")}`
-                  : t("auth_phone_subtitle")}
-              </p>
-
-              {mode === "qr" ? (
-                <ol className="mt-7 space-y-4 text-[14px] text-[var(--text-secondary)]">
-                  <li className="flex items-start gap-3">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--badge-primary-bg)] text-[12px] font-semibold text-[var(--badge-primary-text)]">
+            {mode === "qr" ? (
+              <ol className="mt-8 text-[17px] text-[var(--text-primary)]">
+                  <li className="relative flex items-start gap-4 pb-7">
+                    <span aria-hidden className="absolute left-[13px] top-7 h-[calc(100%-28px)] w-px bg-[var(--text-secondary)]/40" />
+                    <span className="flex h-[27px] w-[27px] shrink-0 items-center justify-center rounded-full border border-[var(--text-primary)] text-[13px] font-medium text-[var(--text-primary)]">
                       1
                     </span>
-                    <span>
+                    <span className="pt-0.5">
                       {withBold(t("web_login_step_open", undefined, "Open {app} on your phone"), { app: "IndooChat" })}
                     </span>
                   </li>
-                  <li className="flex items-start gap-3">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--badge-primary-bg)] text-[12px] font-semibold text-[var(--badge-primary-text)]">
+                  <li className="relative flex items-start gap-4 pb-7">
+                    <span aria-hidden className="absolute left-[13px] top-7 h-[calc(100%-28px)] w-px bg-[var(--text-secondary)]/40" />
+                    <span className="flex h-[27px] w-[27px] shrink-0 items-center justify-center rounded-full border border-[var(--text-primary)] text-[13px] font-medium text-[var(--text-primary)]">
                       2
                     </span>
-                    <span>
+                    <span className="pt-0.5">
                       {withBold(t("web_login_step_tap_path", undefined, "Tap {you} → {linked}"), {
                         you: t("profile_tab_title"),
                         linked: t("web_login_linked_devices", undefined, "Linked devices"),
                       })}
                     </span>
                   </li>
-                  <li className="flex items-start gap-3">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--badge-primary-bg)] text-[12px] font-semibold text-[var(--badge-primary-text)]">
+                  <li className="relative flex items-start gap-4">
+                    <span className="flex h-[27px] w-[27px] shrink-0 items-center justify-center rounded-full border border-[var(--text-primary)] text-[13px] font-medium text-[var(--text-primary)]">
                       3
                     </span>
-                    <span>
+                    <span className="pt-0.5">
                       {withBold(t("web_login_step_point", undefined, "Tap {link} and point your phone at this screen"), {
                         link: t("web_link_a_device", undefined, "Link a device"),
                       })}
                     </span>
                   </li>
-                </ol>
-              ) : (
-                <div className="mt-7 space-y-3 rounded-[16px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-4 text-[13px] text-[var(--text-secondary)]">
-                  <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
-                    <ShieldCheck className="h-4 w-4 text-[var(--primary)]" />
-                    <span>{t("web_login_secured_by", undefined, "Secured by IndooChat JWE + Signal PreKeys")}</span>
-                  </div>
-                  <p>
-                    {t(
-                      "web_login_offline_note",
-                      undefined,
-                      "Your messages, media, and calls are synchronized locally via IndexedDB for instant offline-first loading."
-                    )}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-[var(--appbar-border)] pt-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMsg(null);
-                  setInfoMsg(null);
-                  setMode(mode === "qr" ? "phone" : "qr");
-                  setStep("phone");
-                }}
-                className="inline-flex items-center gap-2 text-[14px] font-semibold text-[var(--primary)] transition hover:opacity-80"
-              >
-                {mode === "qr" ? (
-                  <>
-                    <Phone className="h-4 w-4" />
-                    {t("web_link_with_phone", undefined, "Link with phone number")}
-                  </>
-                ) : (
-                  <>
-                    <QrCode className="h-4 w-4" />
-                    {t("web_link_with_qr", undefined, "Link with QR code")}
-                  </>
-                )}
-              </button>
-
-            </div>
+              </ol>
+            ) : (
+              <p className="mt-3 text-[15px] leading-relaxed text-[var(--text-secondary)]">
+                {t("auth_phone_subtitle")}
+              </p>
+            )}
           </div>
 
           {/* Right Panel: Live QR or Phone+OTP Form */}
-          <div className="flex flex-col items-center justify-center p-8 md:col-span-6">
+          <div className={mode === "qr" ? "flex shrink-0 flex-col items-center md:w-[300px]" : "flex w-full flex-col"}>
             {errorMsg && (
               <div className="mb-4 w-full max-w-sm rounded-[16px] border border-[#FF3B30]/30 bg-[#FF3B30]/10 px-4 py-2.5 text-[13px] text-[#FF3B30]">
                 {errorMsg}
@@ -487,7 +434,7 @@ export default function LoginPage() {
                   exit={{ opacity: 0, scale: 0.98 }}
                   className="flex w-full max-w-xs flex-col items-center text-center"
                 >
-                  <div className="relative rounded-[20px] border border-[var(--appbar-border)] bg-white p-4 shadow-[var(--shadow-card)]">
+                  <div className="relative rounded-[4px] bg-white p-1.5">
                     {qrStatus === "loading" ? (
                       <div className="flex h-56 w-56 items-center justify-center">
                         <Loader2 className="h-8 w-8 animate-spin text-[var(--primary)]" />
@@ -500,34 +447,28 @@ export default function LoginPage() {
                           level="M"
                           bgColor="#ffffff"
                           fgColor="#17243B"
-                          imageSettings={{
-                            src: "/logo.png",
-                            height: 36,
-                            width: 68,
-                            excavate: true,
-                          }}
                         />
                         {qrStatus === "expired" && (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center rounded-lg bg-[#101923]/90 backdrop-blur-sm">
+                          <div className="absolute -inset-px flex flex-col items-center justify-center bg-white/85">
                             <button
                               type="button"
                               onClick={loadQrCode}
-                              className="indoo-pressable flex flex-col items-center gap-2 rounded-[24px] bg-[var(--primary)] px-5 py-3 text-[13px] font-semibold text-[var(--on-primary)] shadow-lg"
+                              className="indoo-pressable flex h-[104px] w-[104px] flex-col items-center justify-center gap-1.5 rounded-full bg-[#17243B] px-3 text-center text-[11px] font-medium leading-tight text-white shadow-md"
                             >
-                              <RefreshCw className="h-5 w-5" />
+                              <RefreshCw className="h-6 w-6" />
                               {t("web_qr_reload", undefined, "Click to reload QR code")}
                             </button>
                           </div>
                         )}
                         {linkWelcome && (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center rounded-lg bg-[#101923]/90 text-white backdrop-blur-sm">
+                          <div className="absolute -inset-px flex flex-col items-center justify-center bg-[#101923]/90 text-white backdrop-blur-sm">
                             <CheckCircle2 className="h-10 w-10 text-[var(--online)]" />
                             <p className="mt-3 text-sm font-semibold">{t("web_link_welcome", undefined, "Welcome to IndooChat")}</p>
                             <p className="mt-1 text-xs opacity-80">{t("web_link_e2ee", undefined, "End-to-end encrypted")}</p>
                           </div>
                         )}
                         {qrStatus === "scanned" && !linkWelcome && (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center rounded-lg bg-[#101923]/85 text-[var(--online)] backdrop-blur-sm">
+                          <div className="absolute -inset-px flex flex-col items-center justify-center bg-[#101923]/85 text-[var(--online)] backdrop-blur-sm">
                             <CheckCircle2 className="h-10 w-10 animate-bounce" />
                             <p className="mt-2 text-xs font-medium">{t("web_qr_scanned", undefined, "Scanned! Confirming...")}</p>
                           </div>
@@ -552,15 +493,6 @@ export default function LoginPage() {
                     </button>
                   </div>
 
-                  <label className="mt-4 flex cursor-pointer items-center gap-2 text-[13px] text-[var(--text-secondary)]">
-                    <input
-                      type="checkbox"
-                      checked={keepSignedIn}
-                      onChange={(e) => setKeepSignedIn(e.target.checked)}
-                      className="h-4 w-4 rounded accent-[var(--primary)]"
-                    />
-                    {t("web_keep_signed_in", undefined, "Keep me signed in")}
-                  </label>
                 </motion.div>
               ) : (
                 <motion.div
@@ -568,7 +500,7 @@ export default function LoginPage() {
                   initial={{ opacity: 0, x: 10 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -10 }}
-                  className="w-full max-w-sm"
+                  className="w-full"
                 >
                   {step === "phone" && (
                     <form onSubmit={phoneForm.handleSubmit(onSendOtp)} className="space-y-4">
@@ -576,16 +508,19 @@ export default function LoginPage() {
                         <label className="mb-1.5 block text-[13px] font-medium text-[var(--text-secondary)]">
                           {t("auth_phone_select_country")}
                         </label>
+                        <div className="relative">
                         <select
                           {...phoneForm.register("countryCode")}
-                          className="w-full rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 py-3 text-[15px] text-[var(--text-primary)] outline-none transition focus:border-2 focus:border-[var(--primary)]"
+                          className="w-full cursor-pointer appearance-none rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] py-3 pl-4 pr-11 text-[15px] text-[var(--text-primary)] outline-none transition focus:border-2 focus:border-[var(--primary)]"
                         >
-                          {COUNTRY_CODES.map((c) => (
-                            <option key={c.code} value={c.code}>
-                              {c.flag} {c.label}
+                          {COUNTRIES.map((c) => (
+                            <option key={c.iso} value={c.iso}>
+                              {flagOf(c.iso)} {c.name} (+{c.dial})
                             </option>
                           ))}
                         </select>
+                          <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]" />
+                        </div>
                       </div>
 
                       <div>
@@ -594,7 +529,7 @@ export default function LoginPage() {
                         </label>
                         <div className="flex items-center overflow-hidden rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] focus-within:border-2 focus-within:border-[var(--primary)]">
                           <span className="border-r border-[var(--appbar-border)] px-4 py-3 text-[15px] font-medium text-[var(--text-secondary)]">
-                            {phoneForm.watch("countryCode")}
+                            {dialOf(phoneForm.watch("countryCode"))}
                           </span>
                           <input
                             type="tel"
@@ -677,7 +612,7 @@ export default function LoginPage() {
                           onClick={onResendOtp}
                           className="font-semibold text-[var(--primary)] hover:opacity-80 disabled:text-[var(--text-tertiary)]"
                         >
-                          {cooldown > 0 ? t("auth_otp_resend_in", { seconds: cooldown }) : t("auth_otp_resend")}
+                          {cooldown > 0 ? t("web_otp_resend_in", { time: `${Math.floor(cooldown / 60)}:${String(cooldown % 60).padStart(2, "0")}` }, "Resend code in {time}") : t("auth_otp_resend")}
                         </button>
                       </div>
                     </form>
@@ -742,10 +677,52 @@ export default function LoginPage() {
             </AnimatePresence>
           </div>
         </div>
+
+        <div className="mt-10 flex flex-col-reverse items-start gap-5 md:flex-row md:items-center md:justify-between">
+          {mode === "qr" ? (
+            <label className="flex cursor-pointer items-center gap-3 text-[15px] font-medium text-[var(--text-primary)]">
+              <input
+                type="checkbox"
+                checked={keepSignedIn}
+                onChange={(e) => setKeepSignedIn(e.target.checked)}
+                className="h-[18px] w-[18px] rounded accent-[var(--primary)]"
+              />
+              {t("web_keep_signed_in", undefined, "Stay logged in on this browser")}
+            </label>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setErrorMsg(null);
+              setInfoMsg(null);
+              setMode(mode === "qr" ? "phone" : "qr");
+              setStep("phone");
+            }}
+            className="inline-flex items-center gap-1 border-b-2 border-[var(--primary)] pb-0.5 text-[15px] font-semibold text-[var(--primary)] transition hover:opacity-80"
+          >
+            {mode === "qr"
+              ? t("web_link_with_phone", undefined, "Log in with phone number")
+              : t("web_link_with_qr", undefined, "Log in with QR code")}
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
       </motion.main>
 
-      <footer className="relative z-10 mt-6 text-center text-[12px] text-[var(--text-secondary)]">
-        {t("web_login_footer", { url: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080" }, "IndooChat Web \u2022 Connected to {url}")}
+      <footer className="relative z-10 mt-10 flex flex-col items-center gap-4 text-center">
+        <p className="flex items-center gap-2 text-[15px] text-[var(--text-secondary)]">
+          <Lock className="h-4 w-4" />
+          {t("web_login_e2ee_note", undefined, "Your personal messages are end-to-end encrypted")}
+        </p>
+        <a
+          href="https://www.indoochat.com/terms"
+          target="_blank"
+          rel="noreferrer"
+          className="text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          {t("web_terms_privacy", undefined, "Terms & Privacy Policy")}
+        </a>
       </footer>
     </div>
   );
