@@ -118,6 +118,8 @@ export const ConversationDtoSchema = z.object({
   id: z.string(),
   type: z.string().default("DIRECT"),
   name: z.string().nullable().optional(),
+  // /conversations sends the group name as "title".
+  title: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
   iconUrl: z.string().nullable().optional(),
   createdAt: z.string().nullable().optional(),

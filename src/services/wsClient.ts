@@ -7,6 +7,7 @@ import { markCallHandedOff } from "@/store/useGroupCallStore";
 import { chatService } from "@/services/chatService";
 import { setUserReaction } from "@/lib/reactions";
 import { applySignalToLocal, normalizeWsMessage, signalExtraOf } from "@/services/messageCodec";
+import { signalService } from "@/services/signal/signalService";
 import { soundService } from "@/services/soundService";
 import { notifyIncomingCall, notifyMessage } from "@/components/settings/notifications";
 import {
@@ -418,6 +419,41 @@ class IndooWebSocketClient {
       return;
     }
 
+    // Phone protocol (chat_controller.dart): a toggle relayed by the gateway.
+    // messageId is the sender's client id; in 1:1 chats conversationId is the
+    // reacting user's id (the server rewrites it to the recipient's view).
+    if (type === "MESSAGE_REACTION" || type === "message_reaction") {
+      // The gateway sends payload as a JSON string; a peer frame may send an object.
+      const rawP = parsed.payload;
+      let p: Record<string, unknown> = parsed;
+      if (typeof rawP === "string") {
+        try {
+          p = JSON.parse(rawP) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+      } else if (rawP && typeof rawP === "object") {
+        p = rawP as Record<string, unknown>;
+      }
+      const mid = typeof p.messageId === "string" ? p.messageId : "";
+      const emoji = typeof p.emoji === "string" ? p.emoji : "";
+      const uid = typeof p.userId === "string" ? p.userId : "";
+      if (!mid || !emoji || !uid || emoji.startsWith("poll:")) return;
+      const msg =
+        (await indooDb.messages.get(mid)) ??
+        (await indooDb.messages.where("clientMessageId").equals(mid).first());
+      if (!msg) return;
+      const had = (msg.reactions?.[emoji] ?? []).includes(uid);
+      const next: Record<string, string[]> = {};
+      for (const [e, users] of Object.entries(msg.reactions ?? {})) {
+        const kept = users.filter((u) => u !== uid);
+        if (kept.length > 0) next[e] = kept;
+      }
+      if (!had) next[emoji] = [...(next[emoji] ?? []), uid];
+      await indooDb.messages.update(msg.id, { reactions: next });
+      return;
+    }
+
     if (type === "message.reaction.added") {
       const r = WsMessageReactionAddedSchema.safeParse(parsed);
       if (r.success) {
@@ -693,6 +729,10 @@ class IndooWebSocketClient {
       type === "group_event" ||
       type === "group_members_changed"
     ) {
+      if (type === "group_members_changed") {
+        const ev = (innerPayload(parsed) ?? parsed) as { conversationId?: string };
+        if (ev.conversationId) await signalService.rotateGroupKey(ev.conversationId).catch(() => undefined);
+      }
       chatService.syncChats().catch(() => undefined);
       const gid = (parsed.groupId || parsed.conversationId) as string | undefined;
       if (gid && store.activeChatId === gid) {
@@ -701,7 +741,22 @@ class IndooWebSocketClient {
       return;
     }
 
-    if (type === "sender_key_distribution" || type === "sender_key_request" || type === "undecryptable") {
+    if (type === "sender_key_distribution" || type === "SENDER_KEY_DISTRIBUTION") {
+      const frame = (innerPayload(parsed) ?? parsed) as Parameters<typeof signalService.handleSenderKeyDistribution>[0];
+      const groupId = await signalService.handleSenderKeyDistribution(frame).catch(() => null);
+      if (groupId) await redecryptGroup(groupId);
+      return;
+    }
+
+    if (type === "sender_key_request") {
+      const req = innerPayload(parsed) ?? parsed;
+      await signalService
+        .handleSenderKeyRequest(req as Parameters<typeof signalService.handleSenderKeyRequest>[0])
+        .catch(() => undefined);
+      return;
+    }
+
+    if (type === "undecryptable") {
       const cid = (parsed.conversationId || parsed.groupId) as string | undefined;
       const mid = (parsed.messageId || parsed.id) as string | undefined;
       if (type === "undecryptable" && mid && cid) {
@@ -726,3 +781,34 @@ class IndooWebSocketClient {
 
 export const wsClient = new IndooWebSocketClient();
 
+/** The JSON object inside an OutgoingMessage {type, payload: "<json>"} frame. */
+function innerPayload(parsed: Record<string, unknown>): Record<string, unknown> | null {
+  const p = parsed.payload;
+  if (typeof p === "string") {
+    try {
+      const o = JSON.parse(p);
+      return o && typeof o === "object" ? (o as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  }
+  return p && typeof p === "object" ? (p as Record<string, unknown>) : null;
+}
+
+/** A Sender Key arrived: read the group's messages that were waiting for it. */
+async function redecryptGroup(groupId: string) {
+  const waiting = await indooDb.messages
+    .where("conversationId")
+    .equals(groupId)
+    .filter((m) => m.contentType === "undecryptable" && Boolean(m.ciphertext))
+    .toArray();
+  for (const m of waiting) {
+    const next = await applySignalToLocal(m, {});
+    if (next.contentType !== "undecryptable") await indooDb.messages.put(next);
+  }
+  const chat = await indooDb.chats.get(groupId);
+  const last = (await indooDb.messages.where("conversationId").equals(groupId).sortBy("createdAt")).pop();
+  if (chat && last && last.contentType !== "undecryptable") {
+    await indooDb.chats.update(groupId, { lastMessagePreview: last.decodedText });
+  }
+}

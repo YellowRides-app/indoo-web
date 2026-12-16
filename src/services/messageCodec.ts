@@ -207,6 +207,33 @@ export async function applySignalToLocal(msg: LocalMessage, extra: SignalExtra):
       return { ...msg, decodedText: local.decodedText, contentType: local.contentType, meta: local.meta };
     }
   }
+  // No ciphertext for this device (e.g. my own sent message, which the server
+  // returns without a copy or device flags): use the plaintext this browser
+  // cached when it sent it, or keep the local copy, never overwrite it with "".
+  if (!msg.ciphertext) {
+    const cached = await signalService.cached([msg.id, msg.clientMessageId]);
+    if (cached) return { ...msg, decodedText: cached.decodedText, contentType: cached.contentType, meta: cached.meta };
+    const local = (await indooDb.messages.get(msg.id)) ?? (await indooDb.messages.get(msg.clientMessageId));
+    if (local && local.decodedText) {
+      return { ...msg, ciphertext: local.ciphertext, decodedText: local.decodedText, contentType: local.contentType, meta: local.meta };
+    }
+    // Nothing to decrypt and nothing cached (e.g. a group message whose Sender
+    // Key this browser never received): show "Waiting", not an empty bubble.
+    if (msg.contentType === "text" && !msg.decodedText && !msg.meta) {
+      return { ...msg, decodedText: waitingPlaceholder(), contentType: "undecryptable", meta: { kind: "undecryptable" } };
+    }
+  }
+  // Group Sender Key message (phone wire format): decrypt with the sender's key.
+  if (msg.ciphertext && signalService.isGroupCiphertext(msg.ciphertext)) {
+    const group = await signalService.resolveGroupIncoming({
+      id: msg.id,
+      clientMessageId: msg.clientMessageId,
+      conversationId: msg.conversationId,
+      senderId: msg.senderId,
+      ciphertext: msg.ciphertext,
+    });
+    if (group) return { ...msg, decodedText: group.decodedText, contentType: group.contentType, meta: group.meta };
+  }
   const signalLike =
     Boolean(extra.deviceCopyMissing) ||
     Boolean(extra.fromOwnDevice) ||

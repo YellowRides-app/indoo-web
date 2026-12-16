@@ -44,9 +44,12 @@ function mapConversationToLocalChat(conv: ConversationDto, selfUserId: string): 
 
   const title =
     conv.name ||
+    conv.title ||
     (isGroup ? "Group Chat" : peerMember?.displayName || "IndooChat User");
 
   let preview = conv.lastMessagePreview || "";
+  // Key-exchange control payloads ({"senderId":…,"groupId":…}) are not messages.
+  if (/^\s*\{.*"senderId"/s.test(preview)) preview = "";
   if (preview) {
     preview = decodeRichPayload(preview).decodedText;
   }
@@ -114,6 +117,13 @@ function scheduleOutboxRetry(delayMs: number) {
     outboxRetryTimer = null;
     void chatService.flushOutbox();
   }, delayMs);
+}
+
+/** Live reaction toggle for the other side (same frame the phone sends). */
+function sendReactionFrame(conversationId: string, messageId: string, emoji: string, userId: string) {
+  void import("@/services/wsClient").then(({ wsClient }) =>
+    wsClient.send({ type: "MESSAGE_REACTION", payload: { conversationId, messageId, emoji, userId } })
+  );
 }
 
 export const chatService = {
@@ -308,7 +318,14 @@ export const chatService = {
           )
           .map((msg) => {
             const prev = existingById.get(msg.id);
-            return prev && prev.status > msg.status ? { ...msg, status: prev.status } : msg;
+            if (!prev) return msg;
+            // History has no reactions/stars: keep what this browser already knows.
+            return {
+              ...msg,
+              status: Math.max(prev.status, msg.status),
+              reactions: msg.reactions ?? prev.reactions,
+              isStarred: msg.isStarred ?? prev.isStarred,
+            };
           });
         if (merged.length > 0) await indooDb.messages.bulkPut(merged);
       }
@@ -333,7 +350,8 @@ export const chatService = {
     // Phones only read Signal-encrypted 1:1 messages. A browser that was not linked by QR
     // has no Signal identity, and its plain envelope shows as "Waiting for this message"
     // on the phone, so it must not send 1:1 messages at all.
-    if (isOneToOne && !signalService.isActive()) {
+    const isGroupChat = options?.kind === "group";
+    if ((isOneToOne || isGroupChat) && !signalService.isActive()) {
       throw new Error(
         translate(
           "web_link_required_to_send",
@@ -362,6 +380,20 @@ export const chatService = {
             undefined,
             "Couldn't encrypt this message. The other person's phone may need to open IndooChat. Try again."
           )
+        );
+      }
+    }
+    // Groups use this device's Sender Key, readable by every member's phone.
+    if (isGroupChat) {
+      signalOut = await signalService
+        .encryptGroupOutgoing({ conversationId: chatId, clientMessageId, meta })
+        .catch((err) => {
+          console.debug("Group encrypt failed:", err);
+          return null;
+        });
+      if (!signalOut) {
+        throw new Error(
+          translate("web_encrypt_failed", undefined, "Couldn't encrypt this message. Try again.")
         );
       }
     }
@@ -421,10 +453,9 @@ export const chatService = {
       }
     }
 
-    const endpoint =
-      options?.kind === "group"
-        ? `/groups/${encodeURIComponent(chatId)}/messages`
-        : `/chats/${encodeURIComponent(chatId)}/messages`;
+    // Groups go through the same route as the phone's sends (conversation id,
+    // device sync copies, admin-only checks).
+    const endpoint = `/chats/${encodeURIComponent(chatId)}/messages`;
 
     const cleanMediaKey =
       options?.mediaKey && /^[A-Za-z0-9+/=]+$/.test(options.mediaKey) && options.mediaKey.length % 4 === 0
@@ -551,17 +582,17 @@ export const chatService = {
 
           const outboxChat = await indooDb.chats.get(item.conversationId);
           const outboxIsGroup = outboxChat?.kind === "group" || outboxChat?.kind === "channel";
-          if (!outboxIsGroup && !item.deviceCiphertexts) {
+          if (
+            (!outboxIsGroup && !item.deviceCiphertexts) ||
+            (outboxChat?.kind === "group" && !signalService.isGroupCiphertext(item.ciphertext))
+          ) {
             // A queued 1:1 message without Signal copies is a plain envelope the phone
             // can't read ("Waiting for this message"): never send it, show the red "!".
             await indooDb.pendingOutbox.delete(item.clientMessageId);
             await indooDb.messages.update(item.clientMessageId, { status: -2 });
             continue;
           }
-          const outboxEndpoint =
-            outboxChat?.kind === "group"
-              ? `/groups/${encodeURIComponent(item.conversationId)}/messages`
-              : `/chats/${encodeURIComponent(item.conversationId)}/messages`;
+          const outboxEndpoint = `/chats/${encodeURIComponent(item.conversationId)}/messages`;
           const raw = await apiRequest(outboxEndpoint, {
             method: "POST",
             body: {
@@ -707,6 +738,10 @@ export const chatService = {
     const selfId = useAuthStore.getState().user?.userId || "me";
     const msg = await indooDb.messages.get(messageId);
     if (msg) {
+      // The phone toggles: clear my old emoji there first, then add the new one.
+      const old = Object.entries(msg.reactions ?? {}).find(([, u]) => u.includes(selfId))?.[0];
+      if (old && old !== emoji) sendReactionFrame(conversationId, msg.clientMessageId || messageId, old, selfId);
+      if (old !== emoji) sendReactionFrame(conversationId, msg.clientMessageId || messageId, emoji, selfId);
       await indooDb.messages.update(messageId, {
         reactions: setUserReaction(msg.reactions, selfId, emoji),
       });
@@ -720,6 +755,8 @@ export const chatService = {
   async removeReaction(conversationId: string, messageId: string) {
     const selfId = useAuthStore.getState().user?.userId || "me";
     const msg = await indooDb.messages.get(messageId);
+    const mine = Object.entries(msg?.reactions ?? {}).find(([, u]) => u.includes(selfId))?.[0];
+    if (msg && mine) sendReactionFrame(conversationId, msg.clientMessageId || messageId, mine, selfId);
     if (msg?.reactions) {
       const next: Record<string, string[]> = {};
       for (const [emoji, users] of Object.entries(msg.reactions)) {
@@ -922,7 +959,9 @@ export const chatService = {
       GroupSchema
     );
     const local: LocalChat = {
-      id: grp.id,
+      // Messages, members and the chat list all key groups by conversationId
+      // (like the phone); the group row id is a different UUID.
+      id: grp.conversationId || grp.id,
       kind: "group",
       title: grp.name,
       subtitle: `${memberIds.length + 1} members`,
@@ -1040,13 +1079,12 @@ export const chatService = {
     isAnonymous = false,
     kind: ChatKind = "direct"
   ): Promise<LocalMessage> {
-    const res = await apiRequest<{ pollId: string; messageId?: string }>(
+    // Votes go to /poll-votes by client id (like the phone); the server poll
+    // row is optional, so a failure here must not block sending.
+    const res = await apiRequest<{ pollId?: string }>(
       `/chats/${encodeURIComponent(conversationId)}/messages/poll`,
-      {
-        method: "POST",
-        body: { question, options, allowMultipleAnswers, isAnonymous },
-      }
-    );
+      { method: "POST", body: { question, options, allowMultipleAnswers, isAnonymous } }
+    ).catch(() => ({ pollId: undefined }));
     return this.sendMessage(
       conversationId,
       {
@@ -1067,6 +1105,41 @@ export const chatService = {
       method: "POST",
       body: { optionIds },
     });
+  },
+
+  /**
+   * Phone-compatible polls (live_poll_message.dart): ballots live at
+   * /messages/{cid}/poll-votes as {ballots:{userId:"0,2"}, names}, keyed by
+   * option index. Works for polls made on the phone or on the web.
+   */
+  async getPollBallots(
+    conversationId: string,
+    cid: string,
+    optionTexts: string[],
+    selfId?: string
+  ): Promise<PollResults> {
+    const raw = await apiRequest<{ ballots?: Record<string, string>; names?: Record<string, string> }>(
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(cid)}/poll-votes`,
+      { method: "GET" }
+    );
+    const ballots = raw?.ballots ?? {};
+    const names = raw?.names ?? {};
+    const options = optionTexts.map((text, i) => {
+      const voters = Object.entries(ballots)
+        .filter(([, v]) => String(v).split(",").includes(String(i)))
+        .map(([userId]) => ({ userId, displayName: names[userId] ?? null, avatarUrl: null }));
+      return { id: String(i), text, voteCount: voters.length, percentage: 0, voters };
+    });
+    const totalVotes = Object.values(ballots).filter((v) => String(v).length > 0).length;
+    const mine = selfId ? String(ballots[selfId] ?? "") : "";
+    return { question: "", totalVotes, options, myVote: mine ? mine.split(",") : [], isClosed: false };
+  },
+
+  async votePollBallot(conversationId: string, cid: string, optionIds: string[]) {
+    return apiRequest(
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(cid)}/poll-votes`,
+      { method: "POST", body: optionIds.map(Number).filter((n) => Number.isInteger(n)) }
+    );
   },
 
   async getPollResults(conversationId: string, pollId: string): Promise<PollResults> {
@@ -1165,6 +1238,7 @@ export const chatService = {
     try {
       const selfId = useAuthStore.getState().user?.userId;
       if (!selfId) return "none";
+      if ((await indooDb.chats.get(groupId))?.kind === "direct") return "none";
       const raw = await apiRequest<unknown[]>(`/groups/${encodeURIComponent(groupId)}/members`, { method: "GET" });
       const members = z.array(GroupMemberSchema).parse(raw);
       const me = members.find((m) => m.userId === selfId);
@@ -1179,6 +1253,8 @@ export const chatService = {
   },
 
   async getGroupMembers(groupId: string): Promise<GroupMember[]> {
+    // 1:1 chats have no group members (the server answers 404).
+    if ((await indooDb.chats.get(groupId))?.kind === "direct") return [];
     try {
       const res = await apiRequest<unknown[]>(`/groups/${encodeURIComponent(groupId)}/members`, {
         method: "GET",
@@ -1212,16 +1288,22 @@ export const chatService = {
   },
 
   async addGroupMembers(groupId: string, memberIds: string[]) {
-    return apiRequest(`/groups/${encodeURIComponent(groupId)}/members`, {
+    const res = await apiRequest(`/groups/${encodeURIComponent(groupId)}/members`, {
       method: "POST",
       body: { memberIds },
     });
+    // New members get this device's Sender Key on the next send.
+    await signalService.resetGroupDistribution(groupId).catch(() => undefined);
+    return res;
   },
 
   async removeGroupMember(groupId: string, userId: string) {
-    return apiRequest(`/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, {
+    const res = await apiRequest(`/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`, {
       method: "DELETE",
     });
+    // The removed member holds the old key: rotate it.
+    await signalService.rotateGroupKey(groupId).catch(() => undefined);
+    return res;
   },
 
   async promoteGroupMember(groupId: string, userId: string) {

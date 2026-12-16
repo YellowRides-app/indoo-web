@@ -14,6 +14,7 @@ import { ChatWindow } from "@/components/chat/ChatWindow";
 import { OfficialChat } from "@/components/official/OfficialChat";
 import { OFFICIAL_ACCOUNT_ID } from "@/services/officialService";
 import { WelcomeScreen } from "@/components/chat/WelcomeScreen";
+import { AppLoading } from "@/components/common/AppLoading";
 import { NewChatModal } from "@/components/chat/NewChatModal";
 import { StarredMessagesModal } from "@/components/chat/StarredMessagesModal";
 import { GlobalSearchModal } from "@/components/chat/GlobalSearchModal";
@@ -23,10 +24,8 @@ import { SettingsDrawer } from "@/components/settings/SettingsDrawer";
 import { YouPanel, YouPreferencesPane } from "@/components/sidebar/YouPanel";
 import { AppLockGate } from "@/components/common/AppLockGate";
 import { cn } from "@/lib/utils";
-import { useT } from "@/lib/i18n";
 
 export default function ChatPage() {
-  const t = useT();
   const router = useRouter();
   const accessToken = useAuthStore((s) => s.accessToken);
   const isHydrated = useAuthStore((s) => s.isHydrated);
@@ -96,14 +95,7 @@ export default function ChatPage() {
   }, [isHydrated, accessToken, router]);
 
   if (!isHydrated || !accessToken) {
-    return (
-      <div className="flex h-dvh w-screen items-center justify-center bg-[var(--bg-primary)] text-[var(--text-secondary)]">
-        <div className="flex flex-col items-center gap-3">
-          <img src="/Indoochat.svg" alt="IndooChat" className="h-12 w-12 animate-pulse object-contain" />
-          <p className="text-[14px]">{t("web_loading_workspace", undefined, "Loading IndooChat workspace...")}</p>
-        </div>
-      </div>
-    );
+    return <AppLoading />;
   }
 
   return (

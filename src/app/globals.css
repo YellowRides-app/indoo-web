@@ -382,3 +382,18 @@ textarea {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* App loading splash (components/common/AppLoading.tsx) */
+@keyframes indoo-splash-bar {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+@keyframes indoo-splash-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+.indoo-splash-bar { animation: indoo-splash-bar 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.indoo-splash-float { animation: indoo-splash-float 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .indoo-splash-bar, .indoo-splash-float { animation: none; }
+}

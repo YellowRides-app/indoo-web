@@ -456,13 +456,17 @@ export function ChatWindow({ chatId }: { chatId: string }) {
     }
   };
 
-  const deleteSelected = async () => {
+  const deleteSelected = async (deleteFor: "me" | "everyone" = "me") => {
     setDeleteConfirmOpen(false);
     for (const m of selectedMessages) {
-      await chatService.deleteMessage(chatId, m.id, "me");
+      await chatService.deleteMessage(chatId, m.id, deleteFor);
     }
     exitSelection();
   };
+  // "Delete for everyone" only for my own, not-yet-deleted messages (like the phone).
+  const canDeleteForEveryone =
+    selectedMessages.length > 0 &&
+    selectedMessages.every((m) => (m.senderId === user?.userId || m.senderId === "me") && !m.isDeleted && m.status >= 0);
 
   const lastMessage = visibleMessages[visibleMessages.length - 1];
   const lastIncomingMessage =
@@ -919,7 +923,12 @@ export function ChatWindow({ chatId }: { chatId: string }) {
               <button type="button" onClick={() => setDeleteConfirmOpen(false)} className="rounded-full px-3 py-2 text-[14px] font-medium text-[var(--primary)]">
                 {t("common_cancel")}
               </button>
-              <button type="button" onClick={deleteSelected} className="rounded-full px-3 py-2 text-[14px] font-medium text-[var(--error)]">
+              {canDeleteForEveryone && (
+                <button type="button" onClick={() => void deleteSelected("everyone")} className="rounded-full px-3 py-2 text-[14px] font-medium text-[var(--error)]">
+                  {t("groups_delete_for_everyone")}
+                </button>
+              )}
+              <button type="button" onClick={() => void deleteSelected("me")} className="rounded-full px-3 py-2 text-[14px] font-medium text-[var(--error)]">
                 {t("chat_action_delete")}
               </button>
             </div>

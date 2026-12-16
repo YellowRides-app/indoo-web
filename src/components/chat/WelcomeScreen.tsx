@@ -10,13 +10,11 @@ export function WelcomeScreen() {
   return (
     <div className="chat-canvas flex h-full w-full flex-col items-center justify-center px-8 text-center">
       <div className="flex max-w-sm flex-col items-center space-y-4">
-        <div className="flex h-24 w-24 items-center justify-center rounded-[24px] bg-[var(--bg-secondary)] p-3 shadow-[var(--shadow-card)]">
-          <img
-            src="/logo.png"
-            alt="IndooChat"
-            className="h-18 w-18 object-contain"
-          />
-        </div>
+        <img
+          src="/logo.png"
+          alt="IndooChat"
+          className="h-24 w-24 rounded-[22px] object-cover shadow-[var(--shadow-card)]"
+        />
 
         <div className="space-y-1.5">
           <h2 className="text-[22px] font-semibold tracking-tight text-[var(--text-primary)]">
