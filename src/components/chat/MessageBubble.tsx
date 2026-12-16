@@ -1,5 +1,6 @@
 "use client";
 
+import { signalService } from "@/services/signal/signalService";
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -426,6 +427,8 @@ export function MessageBubble({
           <button
             type="button"
             onClick={() => {
+              // Group message: ask its sender for their Sender Key again.
+              if (signalService.retryGroupKey(message.ciphertext, message.conversationId)) return;
               wsClient.send({
                 type: "sender_key_request",
                 conversationId: message.conversationId,

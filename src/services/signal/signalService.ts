@@ -2,7 +2,7 @@
  * Signal multi-device E2EE for IndooWeb as a linked device
  * (MULTIDEVICE_E2EE_CONTRACT.md, web half).
  *
- * Active only when the access token carries a linked `device_id` claim (set
+ * Active only when the access token carries a linked `did` claim (set
  * when the phone approved the QR link). Sessions without one (Dev buttons,
  * OTP) keep the old `__INDOO_V1__` behaviour untouched.
  */
@@ -15,6 +15,24 @@ import type { DeviceBundleJson, KeyBundleUpload } from "./signalCore";
 import type { IndexedDbSignalStore } from "./signalStore";
 import { isPrimaryDeviceId, signalDeviceNumber } from "./deviceNumber";
 import { phonePayloadToWebMeta, webMetaToPhonePayload } from "./phonePayload";
+import {
+  advance,
+  base64ToBytes,
+  bytesToBase64,
+  aesGcmDecrypt,
+  aesGcmEncrypt,
+  distributionPayload,
+  encodeWire,
+  keyBelongsTo,
+  keyForIteration,
+  mergeDistribution,
+  newRecord,
+  parseDistribution,
+  parseWire,
+  senderKeyName,
+  userOfKey,
+  type SenderKeyRecord,
+} from "./groupSenderKey";
 
 type Core = typeof import("./signalCore");
 
@@ -114,7 +132,9 @@ class SignalService {
     if (typeof window === "undefined") return null;
     const { accessToken, user } = useAuthStore.getState();
     const claims = decodeJwtPayload(accessToken);
-    const deviceId = typeof claims?.device_id === "string" ? claims.device_id.trim() : "";
+    // The gateway signs the linked device id as `did` (JwtUtils); older tokens used `device_id`.
+    const raw = claims?.did ?? claims?.device_id;
+    const deviceId = typeof raw === "string" ? raw.trim() : "";
     if (isPrimaryDeviceId(deviceId)) return null;
     const userId = (typeof claims?.sub === "string" && claims.sub) || user?.userId || "";
     if (!userId) return null;
@@ -211,14 +231,14 @@ class SignalService {
     let serverIdentity: string | null = null;
     try {
       const res = await apiRequest<{ remaining?: number; identityKey?: string; identity_key?: string }>(
-        "/keys/devices/pre-keys/count",
+        "/keys/pre-keys/count",
         { method: "GET" }
       );
       remaining = typeof res?.remaining === "number" ? res.remaining : null;
       serverIdentity = res?.identityKey ?? res?.identity_key ?? null;
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        // Server without multi-device keys yet: keep old behaviour, retry later.
+        // Not reachable right now: retry later.
         this.scheduleRetry();
         return false;
       }
@@ -236,7 +256,7 @@ class SignalService {
     }
     if (upload) {
       try {
-        await apiRequest("/keys/devices/pre-keys", { method: "POST", body: upload });
+        await apiRequest("/keys/pre-keys", { method: "POST", body: upload });
         await store.setFlag("uploaded", true);
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) {
@@ -441,6 +461,295 @@ class SignalService {
   /** Allows another decrypt attempt of a message that failed (Retry button). */
   forgetFailure(messageId: string) {
     this.failed.delete(messageId);
+  }
+
+  // ---------------------------------------------------------------- groups (Sender Keys)
+
+  private ownKeyFlag(groupId: string) {
+    return `gsk_own_${groupId}`;
+  }
+  private memberKeyFlag(groupId: string, keyName: string) {
+    return `gsk_${groupId}_${keyName}`;
+  }
+  private sentFlag(groupId: string) {
+    return `gsk_sent_${groupId}`;
+  }
+  /** Key requests already made this session ("group:distributor"). */
+  private requested = new Set<string>();
+
+  /** True when [ciphertext] is a group Sender Key message (phone wire format). */
+  isGroupCiphertext(ciphertext: string | null | undefined): boolean {
+    return parseWire(ciphertext) !== null;
+  }
+
+  private async ownGroupKey(store: IndexedDbSignalStore, session: LinkedSession, groupId: string) {
+    const flag = this.ownKeyFlag(groupId);
+    let rec = await store.getFlag<SenderKeyRecord>(flag);
+    if (!rec) {
+      rec = newRecord(senderKeyName(session.userId, session.deviceId), groupId);
+      await store.setFlag(flag, rec);
+      await store.setFlag(this.sentFlag(groupId), []);
+    }
+    return rec;
+  }
+
+  /**
+   * Hands this device's Sender Key for [groupId] (a conversation id) to every
+   * member's phone and linked devices that does not have it yet. Own devices
+   * are skipped: they get Signal sync copies of what this device sends.
+   */
+  async distributeGroupKey(groupId: string, onlyTo?: { userId: string; deviceId?: string | null }): Promise<void> {
+    const r = await this.ready();
+    if (!r) return;
+    if (!this.keysReady) await this.init();
+    const { core, store, session } = r;
+    const me = session.userId;
+
+    let memberIds: string[];
+    if (onlyTo) {
+      memberIds = [onlyTo.userId];
+    } else {
+      const raw = await apiRequest<unknown[]>(`/groups/${encodeURIComponent(groupId)}/members`, { method: "GET" });
+      memberIds = (Array.isArray(raw) ? raw : [])
+        .map((m) => (m as { userId?: unknown })?.userId)
+        .filter((id): id is string => typeof id === "string" && id !== me);
+    }
+
+    for (const memberId of memberIds) {
+      const devices = (await this.devicesOf(memberId, Boolean(onlyTo))) ?? [];
+      for (const device of devices) {
+        const isPrimary = device.primary === true || isPrimaryDeviceId(device.device_id);
+        const deviceKey = isPrimary ? "primary" : device.device_id;
+        if (onlyTo && (onlyTo.deviceId || "primary") !== deviceKey) continue;
+        const mark = `${memberId}:${deviceKey}`;
+        try {
+          await this.exclusive(async () => {
+            const sent = (await store.getFlag<string[]>(this.sentFlag(groupId))) ?? [];
+            if (!onlyTo && sent.includes(mark)) return;
+            const rec = await this.ownGroupKey(store, session, groupId);
+            const n = await signalDeviceNumber(isPrimary ? null : device.device_id);
+            const ct = await core.encryptForDevice(store, memberId, n, device, distributionPayload(rec, me));
+            await apiRequest(`/groups/${encodeURIComponent(groupId)}/sender-key`, {
+              method: "POST",
+              body: {
+                recipient_id: memberId,
+                ...(isPrimary ? {} : { recipient_device_id: device.device_id }),
+                encrypted_sender_key: ct,
+              },
+            });
+            const now = (await store.getFlag<string[]>(this.sentFlag(groupId))) ?? [];
+            if (!now.includes(mark)) await store.setFlag(this.sentFlag(groupId), [...now, mark]);
+          });
+        } catch (err) {
+          // One member without keys must not block the rest; retried on the next send.
+          console.debug(`Sender Key for ${mark} in ${groupId} deferred:`, err);
+        }
+      }
+    }
+  }
+
+  /**
+   * Encrypts a group message with this device's Sender Key. `ciphertext` goes
+   * to every member (phones and their linked devices); `deviceCiphertexts`
+   * holds Signal sync copies for this user's phone and other devices.
+   */
+  async encryptGroupOutgoing(params: {
+    conversationId: string;
+    clientMessageId: string;
+    meta: RichMessageMeta;
+  }): Promise<{ ciphertext: string; deviceCiphertexts: Record<string, string> } | null> {
+    const r = await this.ready();
+    if (!r) return null;
+    const { core, store, session } = r;
+    const me = session.userId;
+    const groupId = params.conversationId;
+
+    await this.distributeGroupKey(groupId).catch((err) => console.debug("Sender Key distribution failed:", err));
+    const myDevices = (await this.devicesOf(me)) ?? [];
+
+    const lang = (useChatStore.getState().appLang || "en").slice(0, 5);
+    const base = JSON.parse(webMetaToPhonePayload(params.meta, { lang, clientMessageId: params.clientMessageId })) as {
+      v: number;
+      t: number;
+      d: Record<string, unknown>;
+    };
+    base.d.id = params.clientMessageId;
+    const plaintext = JSON.stringify(base);
+
+    return this.exclusive(async () => {
+      const rec = await this.ownGroupKey(store, session, groupId);
+      const ct = await aesGcmEncrypt(rec.senderKey, plaintext);
+      const ciphertext = encodeWire({
+        senderId: rec.senderId,
+        groupId,
+        iteration: rec.iteration,
+        ciphertext: bytesToBase64(ct),
+      });
+      await store.setFlag(this.ownKeyFlag(groupId), await advance(rec));
+
+      const deviceCiphertexts: Record<string, string> = {};
+      for (const device of myDevices) {
+        const isPrimary = device.primary === true || isPrimaryDeviceId(device.device_id);
+        if (!isPrimary && device.device_id === session.deviceId) continue;
+        try {
+          const n = await signalDeviceNumber(isPrimary ? null : device.device_id);
+          deviceCiphertexts[`${me}:${isPrimary ? "primary" : device.device_id}`] = await core.encryptForDevice(
+            store,
+            me,
+            n,
+            device,
+            plaintext
+          );
+        } catch (err) {
+          console.debug(`Signal: no sync copy for ${me}:${device.device_id}`, err);
+        }
+      }
+      await store.putPlaintext([params.clientMessageId], groupId, plaintext);
+      return { ciphertext, deviceCiphertexts };
+    });
+  }
+
+  /** Content of a group Sender Key message, or null when [msg] is not one. */
+  async resolveGroupIncoming(msg: {
+    id: string;
+    clientMessageId?: string;
+    conversationId: string;
+    senderId: string;
+    ciphertext: string;
+  }): Promise<ResolvedContent | null> {
+    const wire = parseWire(msg.ciphertext);
+    if (!wire) return null;
+    const r = await this.ready();
+    if (!r) return undecryptable();
+    const { store, session } = r;
+    const groupId = wire.groupId || msg.conversationId;
+
+    const result = await this.exclusive(async (): Promise<ResolvedContent | "missing" | null> => {
+      for (const id of [msg.id, msg.clientMessageId]) {
+        if (!id) continue;
+        const row = await store.getPlaintext(id);
+        if (row) {
+          if (id !== msg.id) await store.putPlaintext([msg.id], msg.conversationId, row.plaintext);
+          return contentFromPlaintext(row.plaintext);
+        }
+      }
+      // A member may only use their own key (phone or one of their devices).
+      if (!keyBelongsTo(wire.senderId, msg.senderId)) return null;
+      // My own message from this device without a cached copy: its key is gone.
+      if (wire.senderId === senderKeyName(session.userId, session.deviceId)) return null;
+      const flag = this.memberKeyFlag(groupId, wire.senderId);
+      const rec = await store.getFlag<SenderKeyRecord>(flag);
+      if (!rec) return "missing";
+      try {
+        const { key, next } = await keyForIteration(rec, wire.iteration);
+        const plaintext = await aesGcmDecrypt(key, base64ToBytes(wire.ciphertext));
+        await store.setFlag(flag, next);
+        await store.putPlaintext([msg.id, msg.clientMessageId ?? ""], msg.conversationId, plaintext);
+        return contentFromPlaintext(plaintext);
+      } catch (err) {
+        console.debug(`Group decrypt failed for ${msg.id}:`, err);
+        return "missing";
+      }
+    });
+    if (result === "missing") {
+      void this.requestGroupKey(groupId, userOfKey(wire.senderId));
+      return undecryptable();
+    }
+    return result ?? undecryptable();
+  }
+
+  /** Retry button on a waiting group message: request its key now. False if not a group message. */
+  retryGroupKey(ciphertext: string | null | undefined, conversationId: string): boolean {
+    const wire = parseWire(ciphertext);
+    if (!wire) return false;
+    void this.requestGroupKey(wire.groupId || conversationId, userOfKey(wire.senderId), true);
+    return true;
+  }
+
+  /** Asks [distributorId] to send their Sender Key again (once per session). */
+  async requestGroupKey(groupId: string, distributorId: string, force = false): Promise<void> {
+    const session = this.linkedSession();
+    if (!session) return;
+    const k = `${groupId}:${distributorId}`;
+    if (!force && this.requested.has(k)) return;
+    this.requested.add(k);
+    try {
+      await apiRequest(`/groups/${encodeURIComponent(groupId)}/sender-key/request`, {
+        method: "POST",
+        body: { distributor_id: distributorId },
+      });
+    } catch (err) {
+      console.debug(`Sender Key request to ${distributorId} in ${groupId} failed:`, err);
+    }
+  }
+
+  /**
+   * Stores a Sender Key another member (or my phone) sent to this device, then
+   * acks it. Returns the group id when a key was stored.
+   */
+  async handleSenderKeyDistribution(frame: {
+    id?: string;
+    groupId?: string;
+    distributorId?: string;
+    encryptedDistribution?: string;
+    distributorDeviceId?: string | null;
+  }): Promise<string | null> {
+    const r = await this.ready();
+    if (!r || !frame.distributorId || !frame.encryptedDistribution) return null;
+    const { core, store, session } = r;
+    const distributorDeviceId = frame.distributorDeviceId || null;
+    // My own device's key: nothing to store.
+    if (frame.distributorId === session.userId && distributorDeviceId === session.deviceId) return null;
+    const keyName = senderKeyName(frame.distributorId, distributorDeviceId);
+    const stored = await this.exclusive(async () => {
+      const n = await signalDeviceNumber(distributorDeviceId);
+      try {
+        const plaintext = await core.decryptFromDevice(store, frame.distributorId!, n, frame.encryptedDistribution!);
+        const rec = parseDistribution(plaintext, keyName);
+        if (!rec) return null;
+        const flag = this.memberKeyFlag(rec.groupId, keyName);
+        await store.setFlag(flag, await mergeDistribution(await store.getFlag<SenderKeyRecord>(flag), rec));
+        return rec.groupId;
+      } catch (err) {
+        console.debug(`Sender Key distribution from ${keyName} failed:`, err);
+        return null;
+      }
+    });
+    const groupId = stored ?? frame.groupId ?? null;
+    if (frame.id && groupId) {
+      // Ack either way: a copy this device can't decrypt will never decrypt.
+      await apiRequest(`/groups/${encodeURIComponent(groupId)}/sender-key/${encodeURIComponent(frame.id)}/ack`, {
+        method: "POST",
+      }).catch(() => undefined);
+    }
+    if (stored) this.requested.delete(`${stored}:${frame.distributorId}`);
+    return stored;
+  }
+
+  /** A member asked for my key; answer only for this device's own key, to the asking device. */
+  async handleSenderKeyRequest(req: { groupId?: string; requesterId?: string; requesterDeviceId?: string | null }) {
+    const r = await this.ready();
+    if (!r || !req.groupId || !req.requesterId) return;
+    if (!(await r.store.getFlag<SenderKeyRecord>(this.ownKeyFlag(req.groupId)))) return;
+    if (req.requesterId === r.session.userId) return;
+    await this.distributeGroupKey(req.groupId, { userId: req.requesterId, deviceId: req.requesterDeviceId ?? null });
+  }
+
+  /** A member left or was removed: new key, redistributed on the next send. */
+  async rotateGroupKey(groupId: string) {
+    const r = await this.ready();
+    if (!r) return;
+    await this.exclusive(async () => {
+      await r.store.setFlag(this.ownKeyFlag(groupId), undefined);
+      await r.store.setFlag(this.sentFlag(groupId), []);
+    });
+  }
+
+  /** Members were added: they need this device's key on the next send. */
+  async resetGroupDistribution(groupId: string) {
+    const r = await this.ready();
+    if (!r) return;
+    await r.store.setFlag(this.sentFlag(groupId), []);
   }
 }
 
