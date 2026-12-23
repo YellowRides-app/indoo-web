@@ -177,6 +177,7 @@ export function ContactProfile({
         <button
           type="button"
           onClick={() => displayImage?.startsWith("http") && setPreview(true)}
+          aria-label={t("web_a11y_open_photo", undefined, "Open photo")}
           className="flex h-[108px] w-[108px] items-center justify-center overflow-hidden rounded-full bg-[var(--bg-secondary)]"
         >
           {displayImage ? (

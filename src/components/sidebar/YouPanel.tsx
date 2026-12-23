@@ -147,7 +147,7 @@ export function YouPanel() {
               <span className="block truncate text-[15px] font-bold text-[var(--text-primary)]">
                 {t(it.titleKey, undefined, it.titleFallback)}
               </span>
-              <span className="mt-0.5 block truncate text-[14px] text-[color-mix(in_srgb,var(--text-secondary)_70%,transparent)]">
+              <span className="mt-0.5 block truncate text-[14px] text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">
                 {t(it.subKey, undefined, it.subFallback)}
               </span>
             </span>
@@ -308,7 +308,7 @@ export function YouPanel() {
                     await authService.logout();
                     router.replace("/login");
                   }}
-                  className="flex-1 rounded-[24px] bg-[var(--error)] py-2 text-[14px] font-semibold text-white"
+                  className="flex-1 rounded-[24px] bg-[var(--error-fill)] py-2 text-[14px] font-semibold text-white"
                 >
                   {t("profile_logout")}
                 </button>
@@ -318,7 +318,7 @@ export function YouPanel() {
             <button
               type="button"
               onClick={() => setConfirmLogout(true)}
-              className="indoo-pressable mx-auto flex items-center gap-2 text-[15px] font-semibold text-[var(--error)]"
+              className="indoo-pressable mx-auto flex items-center gap-2 pointer-coarse:px-4 pointer-coarse:py-2.5 text-[15px] font-semibold text-[var(--error)]"
             >
               <Logout size={20} color="var(--error)" />
               {t("profile_logout")}

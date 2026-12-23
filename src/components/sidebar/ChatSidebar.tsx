@@ -308,7 +308,7 @@ export function ChatSidebar() {
               className="w-full bg-transparent text-[15px] text-[var(--text-primary)] placeholder:text-[var(--input-placeholder)] outline-none"
             />
             {searchQuery && (
-              <button
+              <button aria-label={t("web_a11y_clear_search", undefined, "Clear search")}
                 type="button"
                 onClick={() => setSearchQuery("")}
                 className="text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
@@ -554,12 +554,12 @@ export function ChatSidebar() {
                         }}
                       >
                         <DropdownMenu.Trigger asChild>
-                          <button
+                          <button aria-label={t("web_a11y_more_options", undefined, "More options")}
                             type="button"
                             onClick={(e) => e.stopPropagation()}
                             // Kept in the layout (opacity, not display:none) so a right-click menu
                             // anchors to this row instead of the page's top-left corner.
-                            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 data-[state=open]:opacity-100"
+                            className="flex h-7 w-7 pointer-coarse:-m-1 pointer-coarse:h-9 pointer-coarse:w-9 items-center justify-center rounded-full text-[var(--text-tertiary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] sm:pointer-fine:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 data-[state=open]:opacity-100"
                           >
                             <MoreVertical className="h-4 w-4" />
                           </button>
@@ -663,7 +663,7 @@ export function ChatSidebar() {
                             <DropdownMenu.Separator className="my-1 h-[0.5px] bg-[var(--appbar-border)]" />
                             <DropdownMenu.Item
                               onSelect={() => setDeleteTarget(chat)}
-                              className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 text-[#FF3B30] outline-none hover:bg-[#FF3B30]/10"
+                              className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 text-[var(--error)] outline-none hover:bg-[#FF3B30]/10"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               {t("groups_delete_chat")}
@@ -805,7 +805,7 @@ export function ChatSidebar() {
                   if (activeChatId === id) setActiveChatId(null);
                   await chatService.deleteChat(id);
                 }}
-                className="rounded-[18px] bg-[#FF3B30] px-4 py-2 text-[13px] font-semibold text-white"
+                className="rounded-[18px] bg-[var(--error-fill)] px-4 py-2 text-[13px] font-semibold text-white"
               >
                 {t("chat_list_delete")}
               </button>
@@ -874,7 +874,7 @@ function ChatRowPreview({ chat, isTyping, selfId }: { chat: LocalChat; isTyping:
 
   const tick = (() => {
     if (!mine || !last) return null;
-    if (last.status === -2) return <AlertCircle className="mr-1 inline h-3.5 w-3.5 text-[#FF3B30]" />;
+    if (last.status === -2) return <AlertCircle className="mr-1 inline h-3.5 w-3.5 text-[var(--error)]" />;
     if (last.status < 0) return <Clock className="mr-1 inline h-3.5 w-3.5 text-[var(--tick-sent)]" />;
     if (last.status === 0) return <Check className="mr-1 inline h-3.5 w-3.5 text-[var(--tick-sent)]" />;
     if (last.status === 1) return <CheckCheck className="mr-1 inline h-3.5 w-3.5 text-[var(--tick-delivered)]" />;

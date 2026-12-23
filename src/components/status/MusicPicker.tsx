@@ -93,7 +93,7 @@ export function MusicPicker({
           ) : (
             <>
               <header className="flex h-[56px] shrink-0 items-center gap-2 px-2">
-                <button
+                <button aria-label={t("common_back", undefined, "Back")}
                   type="button"
                   onClick={onClose}
                   className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-[var(--chatlist-active)]"
@@ -293,7 +293,7 @@ function TrimStep({
   return (
     <>
       <header className="flex h-[56px] shrink-0 items-center gap-2 px-2">
-        <button
+        <button aria-label={t("common_back", undefined, "Back")}
           type="button"
           onClick={() => {
             audioRef.current?.pause();
@@ -337,7 +337,7 @@ function TrimStep({
                 style={{ left: `min(calc(100% - 2px), ${x(positionMs)}%)` }}
               />
             </div>
-            <input
+            <input aria-label={t("web_a11y_clip_start", undefined, "Clip start")}
               type="range"
               min={0}
               max={maxStart <= 0 ? 1 : maxStart}
@@ -378,7 +378,7 @@ function TrimStep({
               ))}
             </div>
             <div className="mt-6 flex justify-center">
-              <button
+              <button aria-label={playing ? t("web_a11y_pause", undefined, "Pause") : t("web_a11y_play", undefined, "Play")}
                 type="button"
                 onClick={() => {
                   if (playing) {

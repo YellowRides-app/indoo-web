@@ -328,7 +328,7 @@ export function QuickCameraModal({ open, onOpenChange }: QuickCameraModalProps) 
                     ? t("chat_record_video")
                     : t("web_camera_send_captured", undefined, "Send captured media")}
               </Dialog.Title>
-              <button
+              <button aria-label={t("common_close", undefined, "Close")}
                 type="button"
                 onClick={() => onOpenChange(false)}
                 className="rounded-full p-1.5 text-[var(--text-tertiary)] hover:bg-[var(--chatlist-active)]"
@@ -338,7 +338,7 @@ export function QuickCameraModal({ open, onOpenChange }: QuickCameraModalProps) 
             </div>
 
             {cameraError && (
-              <div className="border-b border-[#FF3B30]/25 bg-[#FF3B30]/10 px-4 py-2 text-[12px] text-[#FF3B30]">
+              <div className="border-b border-[#FF3B30]/25 bg-[#FF3B30]/10 px-4 py-2 text-[12px] text-[var(--error)]">
                 {cameraError}
               </div>
             )}
@@ -355,7 +355,7 @@ export function QuickCameraModal({ open, onOpenChange }: QuickCameraModalProps) 
                   />
                   {recording && (
                     <div className="absolute top-3 left-3 flex items-center gap-2 rounded-full bg-black/65 px-3 py-1 text-[12px] font-semibold text-white">
-                      <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#FF3B30]" />
+                      <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--error-fill)]" />
                       <span className="tabular-nums">{formatDuration(recordSecs)}</span>
                     </div>
                   )}
@@ -390,7 +390,7 @@ export function QuickCameraModal({ open, onOpenChange }: QuickCameraModalProps) 
                     <button
                       type="button"
                       onClick={stopVideoRecording}
-                      className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FF3B30] text-white shadow-lg transition active:scale-95"
+                      className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[var(--error-fill)] text-white shadow-lg transition active:scale-95"
                       title={t("web_camera_stop_recording", undefined, "Stop recording")}
                     >
                       <Square className="h-5 w-5 fill-current" />
@@ -399,7 +399,7 @@ export function QuickCameraModal({ open, onOpenChange }: QuickCameraModalProps) 
                     <button
                       type="button"
                       onClick={startVideoRecording}
-                      className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FF3B30] text-white shadow-lg transition active:scale-95"
+                      className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[var(--error-fill)] text-white shadow-lg transition active:scale-95"
                       title={t("web_camera_start_recording", undefined, "Start recording")}
                     >
                       <CircleDot className="h-6 w-6" />

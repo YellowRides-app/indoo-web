@@ -220,6 +220,7 @@ export function ChatMediaScreen({
             <button
               key={m.id}
               type="button"
+              aria-label={`${t("web_a11y_open_media", undefined, "Open media")} ${i + 1}`}
               onClick={() => {
                 const idx = viewerItems.findIndex((v) => v.key === m.id);
                 setViewer(idx >= 0 ? idx : i);

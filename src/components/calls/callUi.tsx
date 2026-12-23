@@ -124,6 +124,9 @@ export interface PillButtonSpec {
 
 /** The frosted control pill along the bottom (phone: CallControlPill). */
 export function CallControlPill({ buttons }: { buttons: PillButtonSpec[] }) {
+  // 50px circles, smaller only when the row would not fit: End must never leave the screen.
+  const units = buttons.reduce((sum, b) => sum + (b.danger ? 1.36 : 1), 0);
+  const size = `min(50px, calc((100vw - ${40 + 8 * (buttons.length - 1)}px) / ${units}))`;
   return (
     <Glass radius={40} className="flex max-w-[calc(100vw-24px)] items-center gap-2 p-2">
       {buttons.map((b, i) => {
@@ -140,12 +143,15 @@ export function CallControlPill({ buttons }: { buttons: PillButtonSpec[] }) {
               b.onTap?.();
             }}
             className={cn(
-              "flex h-[50px] shrink-0 items-center justify-center rounded-full transition-all duration-200 active:scale-90",
-              b.danger ? "w-[68px]" : "w-[50px]",
+              "flex shrink-0 items-center justify-center rounded-full transition-all duration-200 active:scale-90",
               b.danger ? "text-white" : b.on ? "bg-white text-black" : "bg-white/[0.16] text-white",
               disabled && "opacity-100"
             )}
-            style={b.danger ? { backgroundColor: CallColors.decline } : undefined}
+            style={{
+              height: size,
+              width: b.danger ? `calc(${size} * 1.36)` : size,
+              ...(b.danger && { backgroundColor: CallColors.decline }),
+            }}
           >
             <span className={cn("flex", disabled && "opacity-40")}>{b.icon}</span>
           </button>

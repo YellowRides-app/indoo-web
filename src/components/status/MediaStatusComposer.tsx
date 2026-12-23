@@ -83,7 +83,7 @@ export function MediaStatusComposer({
             )}
           </div>
 
-          <button
+          <button aria-label={t("common_close", undefined, "Close")}
             type="button"
             onClick={() => onClose(false)}
             className="absolute left-[10px] top-[10px] flex h-12 w-12 items-center justify-center rounded-full hover:bg-white/10"
@@ -123,7 +123,7 @@ export function MediaStatusComposer({
               placeholder={t("status_add_a_caption")}
               className="min-w-0 flex-1 rounded-full border border-white/25 bg-black/50 px-5 py-3 text-[15px] text-white caret-white outline-none placeholder:text-white/60"
             />
-            <button
+            <button aria-label={t("chat_send", undefined, "Send")}
               type="button"
               disabled={posting}
               onClick={() => void post()}

@@ -90,7 +90,7 @@ export function LocationPickerModal({
               <MapPin className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               {t("chat_share_location")}
             </Dialog.Title>
-            <Dialog.Close className="rounded-full p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
+            <Dialog.Close aria-label={t("common_close", undefined, "Close")} className="pointer-coarse:p-2.5 rounded-full p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
@@ -275,7 +275,7 @@ export function LiveLocationViewerModal({
                 {t("web_location_open_maps", undefined, "Open Maps")}
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
-              <button
+              <button aria-label={t("common_close", undefined, "Close")}
                 type="button"
                 onClick={onClose}
                 className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"

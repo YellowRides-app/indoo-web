@@ -93,11 +93,11 @@ export function TextStatusComposer({ onClose, onPosted }: { onClose: () => void;
 
             {/* Header */}
             <div className="absolute inset-x-[10px] top-[10px] flex items-center justify-between text-white">
-              <button type="button" onClick={onClose} className="flex h-12 w-12 items-center justify-center rounded-full hover:bg-white/10">
+              <button aria-label={t("common_close", undefined, "Close")} type="button" onClick={onClose} className="flex h-12 w-12 items-center justify-center rounded-full hover:bg-white/10">
                 <X className="h-6 w-6" />
               </button>
               <div className="flex items-center">
-                <button
+                <button aria-label={t("web_picker_emoji", undefined, "Emoji")}
                   type="button"
                   onClick={() => {
                     if (showEmoji) {
@@ -112,14 +112,14 @@ export function TextStatusComposer({ onClose, onPosted }: { onClose: () => void;
                 >
                   {showEmoji ? <Keyboard className="h-5 w-5" /> : <EmojiHappy size={20} color="#fff" />}
                 </button>
-                <button
+                <button aria-label={t("web_a11y_font", undefined, "Font")}
                   type="button"
                   onClick={() => setFontIdx((i) => (i + 1) % STATUS_FONT_STYLES.length)}
                   className="flex h-12 w-12 items-center justify-center rounded-full hover:bg-white/10"
                 >
                   <Type className="h-5 w-5" />
                 </button>
-                <button
+                <button aria-label={t("web_a11y_background_color", undefined, "Background color")}
                   type="button"
                   onClick={() => setColorIdx((i) => (i + 1) % TEXT_STATUS_COLORS.length)}
                   className="flex h-12 w-12 items-center justify-center rounded-full hover:bg-white/10"
@@ -130,7 +130,7 @@ export function TextStatusComposer({ onClose, onPosted }: { onClose: () => void;
             </div>
 
             {/* Send FAB */}
-            <button
+            <button aria-label={t("chat_send", undefined, "Send")}
               type="button"
               disabled={posting}
               onClick={() => void post()}

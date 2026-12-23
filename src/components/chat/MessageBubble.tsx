@@ -357,7 +357,7 @@ export function MessageBubble({
             const ok = await chatService.retryFailedMessage(message).catch(() => false);
             if (!ok) useChatStore.getState().showToast(t("web_message_failed_to_send", undefined, "Message failed to send"));
           }}
-          className="inline-flex items-center rounded-full text-[#FF3B30] hover:scale-110"
+          className="inline-flex items-center rounded-full text-[var(--error)] hover:scale-110"
         >
           <AlertCircle className="h-3.5 w-3.5" />
         </button>
@@ -383,7 +383,7 @@ export function MessageBubble({
   const renderContent = () => {
     if (message.isDeleted) {
       return (
-        <p className="py-0.5 text-xs italic text-slate-500 dark:text-slate-400">
+        <p className="py-0.5 text-xs italic opacity-80">
           🚫 {t("web_message_deleted", undefined, "This message was deleted")}
         </p>
       );
@@ -450,8 +450,8 @@ export function MessageBubble({
     if (meta?.blockedMedia && (message.contentType === "image" || message.contentType === "video")) {
       return (
         <div className="flex min-w-[210px] max-w-[260px] flex-col items-center justify-center gap-1.5 rounded-[14px] border border-[#FF3B30]/35 bg-[#FF3B30]/10 p-4 text-center">
-          <ShieldAlert className="h-6 w-6 text-[#FF3B30]" />
-          <p className="text-[13px] font-semibold text-[#FF3B30]">{t("web_message_image_blocked", undefined, "This image was blocked")}</p>
+          <ShieldAlert className="h-6 w-6 text-[var(--error)]" />
+          <p className="text-[13px] font-semibold text-[var(--error)]">{t("web_message_image_blocked", undefined, "This image was blocked")}</p>
           <p className="text-[11px] opacity-80">{t("web_message_hidden_by_moderation", undefined, "Hidden by IndooChat safety moderation.")}</p>
         </div>
       );
@@ -469,6 +469,7 @@ export function MessageBubble({
               <button
                 key={idx}
                 type="button"
+                aria-label={`${item.kind === "video" ? t("web_a11y_open_video", undefined, "Open video") : t("web_a11y_open_photo", undefined, "Open photo")} ${idx + 1}`}
                 onClick={() => onPreviewImage(item.mediaUrl, message, idx)}
                 className="relative aspect-square overflow-hidden bg-black/20"
               >
@@ -898,7 +899,7 @@ export function MessageBubble({
       )}
     >
       {selectionMode && (
-        <button
+        <button aria-label={t("chat_select", undefined, "Select")}
           type="button"
           onClick={(e) => {
             e.stopPropagation();
@@ -968,7 +969,7 @@ export function MessageBubble({
       >
         {/* Opens the actions sheet (the phone's long-press) on touch screens and on hover */}
         {!message.isDeleted && !selectionMode && (
-          <button
+          <button aria-label={t("web_a11y_more_options", undefined, "More options")}
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -1023,12 +1024,12 @@ export function MessageBubble({
         <div
           className={cn(
             "mt-1 flex items-center justify-end gap-1.5 text-[12px] select-none",
-            isOwn ? "text-[var(--bubble-out-text)]/70" : "text-[var(--text-timestamp)]"
+            isOwn ? "text-[var(--bubble-out-text)]/85" : "text-[var(--text-timestamp)]"
           )}
         >
           {message.isStarred && <Star className="h-3 w-3 fill-amber-400 text-amber-400" />}
           {message.isEdited && (
-            <span className="text-[11px] font-medium opacity-80">Edited</span>
+            <span className="text-[11px] font-medium">Edited</span>
           )}
           {!isOwn && hasTranslationForMeta && (
             <span className="inline-flex items-center gap-0.5 font-medium text-[var(--text-link)]">
@@ -1065,7 +1066,7 @@ export function MessageBubble({
                 {users.length > 1 && <span className="text-[11px] text-[var(--text-secondary)]">{users.length}</span>}
               </button>
             ))}
-            <button
+            <button aria-label={t("chat_react", undefined, "React")}
               type="button"
               onClick={() => onReact(message, "👍")}
               className="hidden items-center rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] p-1 text-[var(--text-tertiary)] group-hover:inline-flex"

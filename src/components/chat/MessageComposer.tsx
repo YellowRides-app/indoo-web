@@ -731,7 +731,7 @@ export function MessageComposer({
 
       {/* Upload error banner (e.g. >100MB video or upload failure) */}
       {uploadError && (
-        <div className="flex items-center justify-between border-t-[0.5px] border-[#FF3B30]/30 bg-[#FF3B30]/10 px-4 py-2 text-[12px] text-[#FF3B30]">
+        <div className="flex items-center justify-between border-t-[0.5px] border-[#FF3B30]/30 bg-[#FF3B30]/10 px-4 py-2 text-[12px] text-[var(--error)]">
           <span>{uploadError}</span>
           <button type="button" onClick={() => setUploadError(null)} className="font-semibold underline">
             {t("web_composer_dismiss", undefined, "Dismiss")}
@@ -823,7 +823,7 @@ export function MessageComposer({
               </p>
               <p className="truncate text-[13px] text-[var(--text-secondary)]">{(editingMessage || replyingTo)?.decodedText}</p>
             </div>
-            <button
+            <button aria-label={t("common_cancel", undefined, "Cancel")}
               type="button"
               onClick={() => {
                 setReplyingTo(null);
@@ -1010,7 +1010,7 @@ export function MessageComposer({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
           <div className="flex max-h-[90vh] w-full max-w-[540px] flex-col overflow-hidden rounded-[24px] bg-[var(--bg-secondary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]">
             <div className="flex items-center justify-between border-b border-[var(--appbar-border)] px-4 py-3">
-              <button
+              <button aria-label={t("common_close", undefined, "Close")}
                 type="button"
                 onClick={clearPendingMedia}
                 className="rounded-full p-1.5 text-[var(--text-secondary)] hover:bg-[var(--chatlist-active)]"
@@ -1086,7 +1086,7 @@ export function MessageComposer({
                       <img src={m.previewUrl} alt="" className="h-full w-full object-cover" />
                     )}
                   </button>
-                  <button
+                  <button aria-label={t("common_remove", undefined, "Remove")}
                     type="button"
                     onClick={() => {
                       URL.revokeObjectURL(m.previewUrl);
@@ -1145,7 +1145,7 @@ export function MessageComposer({
           <div className="w-full max-w-[400px] rounded-[24px] bg-[var(--bg-secondary)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-modal)]">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-[16px] font-semibold">{t("chat_share_contact")}</h3>
-              <button
+              <button aria-label={t("common_close", undefined, "Close")}
                 type="button"
                 onClick={() => setContactOpen(false)}
                 className="rounded-full p-1 text-[var(--text-tertiary)] hover:bg-[var(--chatlist-active)]"

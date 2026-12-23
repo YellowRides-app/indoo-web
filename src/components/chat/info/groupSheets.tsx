@@ -63,12 +63,12 @@ export function GroupSettingsSheet({ groupId, open, onClose }: { groupId: string
       <SheetRow
         label={t("group_settings_edit_info")}
         subtitle={t("group_settings_edit_info_hint")}
-        trailing={<Switch checked={editAdmins} onChange={(v) => save("onlyAdminsCanEditInfo", v)} />}
+        trailing={<Switch label={t("group_settings_edit_info")} checked={editAdmins} onChange={(v) => save("onlyAdminsCanEditInfo", v)} />}
       />
       <SheetRow
         label={t("group_settings_send")}
         subtitle={t("group_settings_send_hint")}
-        trailing={<Switch checked={sendAdmins} onChange={(v) => save("onlyAdminsCanSend", v)} />}
+        trailing={<Switch label={t("group_settings_send")} checked={sendAdmins} onChange={(v) => save("onlyAdminsCanSend", v)} />}
       />
     </InfoSheet>
   );

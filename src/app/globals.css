@@ -28,7 +28,9 @@
   --primary-light: #D3E2FF;
   --accent: #245EDB;
   --on-primary: #FFFFFF;
-  --error: #FF3B30;
+  --error: #CF2318;
+  /* Solid red behind white text, the same in both themes. */
+  --error-fill: #CF2318;
 
   /* Text */
   --text-primary: #17243B;
@@ -48,7 +50,7 @@
   --nav-bg: #FFFFFF;
   --nav-active: #245EDB;
   --nav-inactive: #596A80;
-  --nav-badge-bg: #FF3B30;
+  --nav-badge-bg: #CF2318;
   --nav-badge-text: #FFFFFF;
 
   /* App bar */
@@ -178,6 +180,7 @@
 }
 
 [data-theme="serene_blue_dark"] {
+  --error: #FF5A50;
   --bg-primary: #101923;
   --bg-secondary: #1A2735;
   --bg-tertiary: #0C141E;
@@ -381,4 +384,20 @@ textarea {
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Touch devices: iOS zooms the page in when a field under 16px gets focus. */
+@media (pointer: coarse) {
+  input[type="range"] { min-height: 28px; }
+  input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea { font-size: 16px !important; }
+}
+
+/* A menu taller than the space beside its button scrolls instead of running off the screen. */
+[data-radix-menu-content] {
+  max-height: min(
+    var(--radix-dropdown-menu-content-available-height, 100dvh),
+    var(--radix-context-menu-content-available-height, 100dvh)
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }

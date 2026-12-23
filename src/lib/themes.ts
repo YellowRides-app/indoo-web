@@ -266,7 +266,7 @@ function applyCollectionVars(
   root.style.setProperty("--on-primary", onPrimary);
   root.style.setProperty("--send-btn-icon", onPrimary);
   root.style.setProperty("--unread-text", onPrimary);
-  root.style.setProperty("--nav-badge-bg", dark ? brand : "#FF3B30");
+  root.style.setProperty("--nav-badge-bg", dark ? brand : "#CF2318");
   root.style.setProperty("--nav-badge-text", dark ? onPrimary : "#FFFFFF");
   root.style.setProperty("--promo-bg", brand);
 

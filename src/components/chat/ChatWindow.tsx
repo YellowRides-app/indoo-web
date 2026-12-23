@@ -16,6 +16,7 @@ import {
   ListPlus,
   Palette,
   Timer,
+  Trash2,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -227,6 +228,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   }, [visibleMessages, chatId, t]);
 
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const stopHoldRef = useRef<() => void>(() => {});
   const rowVirtualizer = useVirtualizer({
     count: feedItems.length,
     getScrollElement: () => parentRef.current,
@@ -236,6 +238,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
 
   const scrollToMessage = (msgId: string) => {
     const idx = feedItems.findIndex((item) => item.type === "msg" && item.message.id === msgId);
+    stopHoldRef.current();
     if (idx >= 0) rowVirtualizer.scrollToIndex(idx, { align: "center" });
   };
 
@@ -319,9 +322,27 @@ export function ChatWindow({ chatId }: { chatId: string }) {
 
   const lastMsgId = visibleMessages[visibleMessages.length - 1]?.id;
   useEffect(() => {
-    if (feedItems.length > 0 && !inChatQuery) {
-      rowVirtualizer.scrollToIndex(feedItems.length - 1, { align: "end" });
-    }
+    if (feedItems.length === 0 || inChatQuery) return;
+    rowVirtualizer.scrollToIndex(feedItems.length - 1, { align: "end" });
+    // Row heights are estimates until measured, so the first jump can stop short of the
+    // newest message. Hold the bottom until they settle, or until the user takes over.
+    const el = parentRef.current;
+    if (!el) return;
+    const until = performance.now() + 600;
+    let frame = 0;
+    const stop = () => cancelAnimationFrame(frame);
+    const hold = () => {
+      el.scrollTop = el.scrollHeight;
+      if (performance.now() < until) frame = requestAnimationFrame(hold);
+    };
+    frame = requestAnimationFrame(hold);
+    stopHoldRef.current = stop;
+    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    inputs.forEach((n) => el.addEventListener(n, stop, { passive: true }));
+    return () => {
+      stop();
+      inputs.forEach((n) => el.removeEventListener(n, stop));
+    };
   }, [lastMsgId, feedItems.length, inChatQuery, rowVirtualizer]);
 
   // Esc leaves selection / search (the media viewer handles its own Esc first).
@@ -406,6 +427,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                 setPinInput("");
               }
             }}
+            aria-label={t("web_chat_passcode", undefined, "Passcode")}
             placeholder={t("web_chat_passcode", undefined, "Passcode")}
             autoFocus
             className="mt-4 h-[46px] w-full rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 text-center text-[18px] tracking-[0.4em] outline-none focus:border-2 focus:border-[var(--primary)]"
@@ -496,7 +518,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
       <header className="flex h-[56px] shrink-0 items-center gap-1 border-b border-[var(--appbar-border)] bg-[color-mix(in_srgb,var(--appbar-bg)_95%,transparent)] px-1 backdrop-blur-md">
         {selectionMode ? (
           <>
-            <button type="button" onClick={exitSelection} className={appBarIconBtn}>
+            <button aria-label={t("common_close", undefined, "Close")} type="button" onClick={exitSelection} className={appBarIconBtn}>
               <X className="h-6 w-6" />
             </button>
             <h2 className="min-w-0 flex-1 truncate px-2 text-[17px] font-semibold text-[var(--appbar-text)]">
@@ -558,7 +580,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
           </>
         ) : searchOpen ? (
           <>
-            <button type="button" onClick={closeSearch} className={appBarIconBtn}>
+            <button aria-label={t("common_back", undefined, "Back")} type="button" onClick={closeSearch} className={appBarIconBtn}>
               <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
             </button>
             <input
@@ -577,16 +599,16 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                     length: searchMatches.length,
                   })}
                 </span>
-                <button type="button" onClick={() => navigateMatch(-1)} className={appBarIconBtn}>
+                <button aria-label={t("web_media_previous", undefined, "Previous")} type="button" onClick={() => navigateMatch(-1)} className={appBarIconBtn}>
                   <ChevronUp className="h-6 w-6" />
                 </button>
-                <button type="button" onClick={() => navigateMatch(1)} className={appBarIconBtn}>
+                <button aria-label={t("web_media_next", undefined, "Next")} type="button" onClick={() => navigateMatch(1)} className={appBarIconBtn}>
                   <ChevronDown className="h-6 w-6" />
                 </button>
               </>
             )}
             {inChatQuery && (
-              <button
+              <button aria-label={t("web_a11y_clear_search", undefined, "Clear search")}
                 type="button"
                 onClick={() => {
                   setInChatQuery("");
@@ -601,7 +623,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
           </>
         ) : (
           <>
-            <button type="button" onClick={() => setActiveChatId(null)} className={appBarIconBtn}>
+            <button aria-label={t("common_back", undefined, "Back")} type="button" onClick={() => setActiveChatId(null)} className={appBarIconBtn}>
               <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
             </button>
             <button
@@ -627,7 +649,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
             )}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
-                <button type="button" className={appBarIconBtn}>
+                <button aria-label={t("web_a11y_more_options", undefined, "More options")} type="button" className={appBarIconBtn}>
                   <MoreVertical className="h-[22px] w-[22px]" />
                 </button>
               </DropdownMenu.Trigger>
@@ -686,7 +708,8 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                     <ShieldCheck className="h-[18px] w-[18px]" />
                     {t("chat_verify_safety_number")}
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => setClearOpen(true)} className={menuItem}>
+                  <DropdownMenu.Item onSelect={() => setClearOpen(true)} className={cn(menuItem, "text-[var(--error)]")}>
+                    <Trash2 className="h-[18px] w-[18px]" />
                     {t("chat_clear_chat")}
                   </DropdownMenu.Item>
                 </DropdownMenu.Content>
@@ -841,6 +864,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
             onClick={() => {
               if (feedItems.length > 0) rowVirtualizer.scrollToIndex(feedItems.length - 1, { align: "end" });
             }}
+            aria-label={t("web_a11y_scroll_down", undefined, "Scroll to latest")}
             className="absolute bottom-4 right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] transition hover:bg-[var(--chatlist-active)]"
           >
             <ArrowDown className="h-4 w-4" />
@@ -869,7 +893,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
             type="button"
             disabled={!hasSelection}
             onClick={() => setDeleteConfirmOpen(true)}
-            className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--error)] text-[15px] font-medium text-white disabled:bg-[color-mix(in_srgb,var(--error)_30%,transparent)]"
+            className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--error-fill)] text-[15px] font-medium text-white disabled:bg-[color-mix(in_srgb,var(--error)_30%,transparent)]"
           >
             <TrashIcon size={20} color="currentColor" />
             {t("chat_action_delete")}

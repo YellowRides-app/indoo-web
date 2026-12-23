@@ -220,7 +220,7 @@ function DisclosureItem({ icon: Icon, text }: { icon: IconType; text: string }) 
   return (
     <div className="flex items-start gap-3">
       <Icon size={14} color="color-mix(in srgb, var(--text-secondary) 50%, transparent)" className="mt-0.5 shrink-0" />
-      <p className="flex-1 text-[12px] font-medium text-[color-mix(in_srgb,var(--text-secondary)_70%,transparent)]">{text}</p>
+      <p className="flex-1 text-[12px] font-medium text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">{text}</p>
     </div>
   );
 }
@@ -254,7 +254,7 @@ export function IntelligenceScreen() {
             <Translate size={48} color="var(--primary)" />
           </div>
           <p className="mt-5 text-[22px] font-black text-[var(--text-primary)]">{t("profile_translation_intelligence")}</p>
-          <p className="mt-2 text-[14px] text-[color-mix(in_srgb,var(--text-secondary)_70%,transparent)]">
+          <p className="mt-2 text-[14px] text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">
             {t("profile_select_how_indoochat_handles_your")}
           </p>
         </div>

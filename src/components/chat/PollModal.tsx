@@ -82,14 +82,14 @@ export function PollModal({ open, onOpenChange, onCreatePoll }: PollModalProps) 
               <BarChart2 className="h-5 w-5 text-[var(--primary)]" />
               <Dialog.Title className="text-[17px] font-semibold">{t("chat_create_poll")}</Dialog.Title>
             </div>
-            <Dialog.Close className="indoo-pressable rounded-full p-1.5 text-[var(--appbar-icons)] hover:bg-[var(--chatlist-active)]">
+            <Dialog.Close aria-label={t("common_close", undefined, "Close")} className="pointer-coarse:p-2.5 indoo-pressable rounded-full p-1.5 text-[var(--appbar-icons)] hover:bg-[var(--chatlist-active)]">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
 
           <div className="mt-4 space-y-4">
             {error && (
-              <div className="rounded-[12px] border border-[#FF3B30]/30 bg-[#FF3B30]/10 px-3 py-2 text-[12px] text-[#FF3B30]">
+              <div className="rounded-[12px] border border-[#FF3B30]/30 bg-[#FF3B30]/10 px-3 py-2 text-[12px] text-[var(--error)]">
                 {error}
               </div>
             )}
@@ -124,10 +124,10 @@ export function PollModal({ open, onOpenChange, onCreatePoll }: PollModalProps) 
                       className="flex-1 rounded-[16px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-3.5 py-2 text-[14px] outline-none focus:border-2 focus:border-[var(--primary)]"
                     />
                     {options.length > 2 && (
-                      <button
+                      <button aria-label={t("common_remove", undefined, "Remove")}
                         type="button"
                         onClick={() => handleRemoveOption(idx)}
-                        className="rounded-full p-1.5 text-[var(--text-tertiary)] hover:bg-[#FF3B30]/10 hover:text-[#FF3B30]"
+                        className="rounded-full p-1.5 text-[var(--text-tertiary)] hover:bg-[#FF3B30]/10 hover:text-[var(--error)]"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -139,7 +139,7 @@ export function PollModal({ open, onOpenChange, onCreatePoll }: PollModalProps) 
                 <button
                   type="button"
                   onClick={handleAddOption}
-                  className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--primary)] hover:underline"
+                  className="inline-flex items-center gap-1.5 pointer-coarse:py-2 text-[13px] font-semibold text-[var(--primary)] hover:underline"
                 >
                   <Plus className="h-4 w-4" />
                   {t("web_poll_add_option", undefined, "Add option")}
@@ -154,7 +154,7 @@ export function PollModal({ open, onOpenChange, onCreatePoll }: PollModalProps) 
                   type="checkbox"
                   checked={allowMultipleAnswers}
                   onChange={(e) => setAllowMultipleAnswers(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--primary)]"
+                  className="h-4 w-4 pointer-coarse:h-6 pointer-coarse:w-6 accent-[var(--primary)]"
                 />
               </label>
               <label className="flex cursor-pointer items-center justify-between text-[13px]">
@@ -163,7 +163,7 @@ export function PollModal({ open, onOpenChange, onCreatePoll }: PollModalProps) 
                   type="checkbox"
                   checked={isAnonymous}
                   onChange={(e) => setIsAnonymous(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--primary)]"
+                  className="h-4 w-4 pointer-coarse:h-6 pointer-coarse:w-6 accent-[var(--primary)]"
                 />
               </label>
             </div>

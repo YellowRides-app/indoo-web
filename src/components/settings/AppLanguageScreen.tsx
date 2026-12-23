@@ -82,7 +82,7 @@ export function AppLanguageScreen() {
                     <span className={cn("block text-[15px]", selected ? "font-bold text-[var(--primary)]" : "font-semibold text-[var(--text-primary)]")}>
                       {lang.nativeName}
                     </span>
-                    <span className="mt-0.5 block text-[12px] font-medium tracking-[0.5px] text-[color-mix(in_srgb,var(--text-secondary)_60%,transparent)]">
+                    <span className="mt-0.5 block text-[12px] font-medium tracking-[0.5px] text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">
                       {lang.englishName.toUpperCase()}
                     </span>
                   </span>

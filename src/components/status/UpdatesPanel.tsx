@@ -145,7 +145,7 @@ export function UpdatesPanel() {
               className="min-w-0 flex-1 bg-transparent text-[15px] font-medium text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]"
             />
             {query && (
-              <button type="button" onClick={() => setQuery("")}>
+              <button aria-label={t("web_a11y_clear_search", undefined, "Clear search")} type="button" onClick={() => setQuery("")}>
                 <CloseCircle size={18} variant="Bold" color="var(--text-secondary)" />
               </button>
             )}
@@ -156,12 +156,12 @@ export function UpdatesPanel() {
           </span>
         )}
         {searching ? (
-          <button type="button" onClick={closeSearch} className={roundBtn}>
+          <button aria-label={t("web_a11y_close_search", undefined, "Close search")} type="button" onClick={closeSearch} className={roundBtn}>
             <X className="h-[18px] w-[18px]" />
           </button>
         ) : (
           <>
-            <button
+            <button aria-label={t("calls_control_camera", undefined, "Camera")}
               type="button"
               onClick={() => cameraRef.current?.click()}
               className={cn(roundBtn, "min-[600px]:hidden")}
@@ -204,7 +204,7 @@ export function UpdatesPanel() {
             onClick={() => (myUser ? open(0) : galleryRef.current?.click())}
             className="indoo-pressable flex cursor-pointer items-center rounded-[12px]"
           >
-            <button
+            <button aria-label={t("web_a11y_add_status", undefined, "Add status")}
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -225,7 +225,7 @@ export function UpdatesPanel() {
                   : `${mine.length} update${mine.length === 1 ? "" : "s"} · ${statusTimeLabel(mine[0].createdAt)}`}
               </p>
             </div>
-            <button
+            <button aria-label={t("web_a11y_text_status", undefined, "Text status")}
               type="button"
               onClick={(e) => {
                 e.stopPropagation();

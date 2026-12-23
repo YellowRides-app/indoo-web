@@ -98,6 +98,8 @@ export function AppNavRail() {
                   onClick={() => handleSelect(item.id)}
                   className="indoo-pressable group flex w-[64px] flex-col items-center gap-[3px] py-1 focus:outline-none"
                   title={label}
+                  aria-label={badge ? `${label}, ${badge}` : label}
+                  aria-current={active ? "page" : undefined}
                 >
                   <div
                     className={cn(
@@ -109,7 +111,7 @@ export function AppNavRail() {
                   >
                     {renderNavIcon(item.id, active)}
                     {badge && (
-                      <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-[var(--nav-badge-bg)] px-1 py-[1px] text-[9px] font-semibold leading-none text-[var(--nav-badge-text)]">
+                      <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-[var(--nav-badge-bg)] px-1 py-[1px] text-[10px] font-semibold leading-none text-[var(--nav-badge-text)]">
                         {badge}
                       </span>
                     )}
@@ -158,6 +160,8 @@ export function AppNavRail() {
               key={item.id}
               type="button"
               onClick={() => handleSelect(item.id)}
+              aria-label={badge ? `${label}, ${badge}` : label}
+              aria-current={active ? "page" : undefined}
               className="indoo-pressable flex flex-1 min-w-0 flex-col items-center justify-center gap-[3px] py-1.5"
             >
               <div
@@ -168,14 +172,14 @@ export function AppNavRail() {
               >
                 {renderNavIcon(item.id, active)}
                 {badge && (
-                  <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-[var(--nav-badge-bg)] px-1 py-[1px] text-[9px] font-semibold leading-none text-[var(--nav-badge-text)]">
+                  <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-[var(--nav-badge-bg)] px-1 py-[1px] text-[10px] font-semibold leading-none text-[var(--nav-badge-text)]">
                     {badge}
                   </span>
                 )}
               </div>
               <span
                 className={cn(
-                  "text-[10.5px] leading-[1.2]",
+                  "max-w-full truncate text-[10.5px] leading-[1.2]",
                   active
                     ? "font-semibold text-[var(--nav-active)]"
                     : "font-medium text-[var(--nav-inactive)]"

@@ -167,7 +167,7 @@ export function StarredMessagesModal() {
               <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
               <Dialog.Title className="text-[17px] font-semibold">{t("starred_title")}</Dialog.Title>
             </div>
-            <Dialog.Close className="indoo-pressable rounded-full p-1.5 text-[var(--appbar-icons)] hover:bg-[var(--chatlist-active)]">
+            <Dialog.Close aria-label={t("common_close", undefined, "Close")} className="pointer-coarse:p-2.5 indoo-pressable rounded-full p-1.5 text-[var(--appbar-icons)] hover:bg-[var(--chatlist-active)]">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>

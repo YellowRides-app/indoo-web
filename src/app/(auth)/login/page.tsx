@@ -468,7 +468,7 @@ export default function LoginPage() {
           {/* Right Panel: Live QR or Phone+OTP Form */}
           <div className="flex flex-col items-center justify-center p-8 md:col-span-6">
             {errorMsg && (
-              <div className="mb-4 w-full max-w-sm rounded-[16px] border border-[#FF3B30]/30 bg-[#FF3B30]/10 px-4 py-2.5 text-[13px] text-[#FF3B30]">
+              <div className="mb-4 w-full max-w-sm rounded-[16px] border border-[#FF3B30]/30 bg-[#FF3B30]/10 px-4 py-2.5 text-[13px] text-[var(--error)]">
                 {errorMsg}
               </div>
             )}
@@ -545,7 +545,7 @@ export default function LoginPage() {
                     <button
                       type="button"
                       onClick={loadQrCode}
-                      className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] hover:opacity-80"
+                      className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] hover:opacity-80 pointer-coarse:py-2"
                     >
                       <RefreshCw className="h-3 w-3" />
                       {t("web_refresh", undefined, "Refresh")}
@@ -577,6 +577,7 @@ export default function LoginPage() {
                           {t("auth_phone_select_country")}
                         </label>
                         <select
+                          aria-label={t("auth_phone_select_country")}
                           {...phoneForm.register("countryCode")}
                           className="w-full rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 py-3 text-[15px] text-[var(--text-primary)] outline-none transition focus:border-2 focus:border-[var(--primary)]"
                         >
@@ -604,7 +605,7 @@ export default function LoginPage() {
                           />
                         </div>
                         {phoneForm.formState.errors.phoneNumber && (
-                          <p className="mt-1 text-[12px] text-[#FF3B30]">
+                          <p className="mt-1 text-[12px] text-[var(--error)]">
                             {(() => {
                               const k = phoneForm.formState.errors.phoneNumber.message ?? "";
                               return t(k, undefined, VALIDATION_FALLBACKS[k]);
@@ -632,7 +633,7 @@ export default function LoginPage() {
                           setStep("phone");
                           setErrorMsg(null);
                         }}
-                        className="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex items-center gap-1.5 pointer-coarse:py-2.5 text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         <ArrowLeft className="h-3.5 w-3.5" />
                         {t("web_change_phone", { phone: fullPhone }, "Change {phone}")}
@@ -651,7 +652,7 @@ export default function LoginPage() {
                           className="w-full rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 py-3.5 text-center text-xl font-semibold tracking-[0.5em] text-[var(--text-primary)] placeholder:tracking-normal placeholder:text-[var(--input-placeholder)] outline-none focus:border-2 focus:border-[var(--primary)]"
                         />
                         {otpForm.formState.errors.otp && (
-                          <p className="mt-1 text-[12px] text-[#FF3B30]">
+                          <p className="mt-1 text-[12px] text-[var(--error)]">
                             {(() => {
                             const k = otpForm.formState.errors.otp.message ?? "";
                             return t(k, undefined, VALIDATION_FALLBACKS[k]);
@@ -703,7 +704,7 @@ export default function LoginPage() {
                           className="w-full rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 py-3 text-[15px] text-[var(--text-primary)] outline-none focus:border-2 focus:border-[var(--primary)]"
                         />
                         {profileForm.formState.errors.displayName && (
-                          <p className="mt-1 text-[12px] text-[#FF3B30]">
+                          <p className="mt-1 text-[12px] text-[var(--error)]">
                             {t(profileForm.formState.errors.displayName.message ?? "")}
                           </p>
                         )}

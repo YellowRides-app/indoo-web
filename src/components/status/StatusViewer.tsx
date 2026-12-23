@@ -449,7 +449,7 @@ export function StatusViewer({
                 </button>
               ) : (
                 user.userId && (
-                  <button
+                  <button aria-label={t("web_a11y_more_options", undefined, "More options")}
                     type="button"
                     onClick={() => setMenuOpen(true)}
                     className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"
@@ -488,12 +488,12 @@ export function StatusViewer({
                       className="min-w-0 flex-1 bg-transparent px-5 py-3 text-[15px] text-white outline-none placeholder:text-white/60"
                     />
                     {reply.trim() && (
-                      <button type="button" onClick={() => void sendReply()} className="mr-2 p-2">
+                      <button aria-label={t("chat_send", undefined, "Send")} type="button" onClick={() => void sendReply()} className="mr-2 p-2">
                         <Send size={20} color="#fff" />
                       </button>
                     )}
                   </div>
-                  <button
+                  <button aria-label={t("web_a11y_like", undefined, "Like")}
                     type="button"
                     onClick={() => void like()}
                     className="rounded-full p-2 transition-transform duration-200"

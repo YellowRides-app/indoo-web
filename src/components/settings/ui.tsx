@@ -128,7 +128,7 @@ export function SettingsHeader({
         <Icon size={48} color={color} />
       </div>
       <p className="mt-5 text-[22px] font-black leading-tight text-[var(--text-primary)]">{title}</p>
-      <p className="mt-2 text-[14px] text-[color-mix(in_srgb,var(--text-secondary)_70%,transparent)]">{subtitle}</p>
+      <p className="mt-2 text-[14px] text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">{subtitle}</p>
     </div>
   );
 }
@@ -140,7 +140,7 @@ export function SectionLabel({ children, className }: { children: ReactNode; cla
   return (
     <p
       className={cn(
-        "pb-2 ps-6 text-[11px] font-black tracking-wide text-[color-mix(in_srgb,var(--text-secondary)_60%,transparent)]",
+        "pb-2 ps-6 text-[11px] font-black tracking-wide text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]",
         className
       )}
     >
@@ -231,7 +231,7 @@ export function SettingsToggle({
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-semibold text-[var(--text-primary)]">{title}</p>
           {subtitle && (
-            <p className="text-[12px] text-[color-mix(in_srgb,var(--text-secondary)_60%,transparent)]">{subtitle}</p>
+            <p className="text-[12px] text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">{subtitle}</p>
           )}
         </div>
         <Switch checked={value} onChange={onChange} label={title} />

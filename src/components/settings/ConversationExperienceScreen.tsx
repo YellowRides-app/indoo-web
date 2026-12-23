@@ -265,7 +265,7 @@ export function ConversationExperienceScreen() {
             const selected = chatTheme.bubbleColor === color;
             const bg = color ? argbToCss(color) : "var(--primary)";
             return (
-              <button
+              <button aria-label={color ?? t("wallpaper_default", undefined, "Default")}
                 key={color ?? "default"}
                 type="button"
                 aria-pressed={selected}
