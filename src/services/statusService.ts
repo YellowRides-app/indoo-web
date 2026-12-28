@@ -47,7 +47,7 @@ export const statusService = {
         method: "POST",
         body: {
           textContent: params.textContent ?? null,
-          backgroundColor: params.backgroundColor ?? "#245EDB",
+          backgroundColor: params.backgroundColor ?? "#0B6E69",
           mediaUrl: params.mediaUrl ?? null,
           mediaType: params.mediaType ?? null,
           privacy: params.privacy ?? "CONTACTS",

@@ -1,5 +1,6 @@
 "use client";
 
+import { signalService } from "@/services/signal/signalService";
 import { useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -298,7 +299,7 @@ export function MessageBubble({
       return;
     }
 
-    // §8.2 PrivacyMode: Private & On-demand require per-message consent before sending to cloud
+    // §8.2 PrivacyMode: Private requires per-message consent before sending to cloud
     if (explicitUserTap && privacyMode !== "smart") {
       setConsentPendingLang(targetLang);
       return;
@@ -426,6 +427,8 @@ export function MessageBubble({
           <button
             type="button"
             onClick={() => {
+              // Group message: ask its sender for their Sender Key again.
+              if (signalService.retryGroupKey(message.ciphertext, message.conversationId)) return;
               wsClient.send({
                 type: "sender_key_request",
                 conversationId: message.conversationId,
@@ -766,7 +769,7 @@ export function MessageBubble({
           </a>
         )}
 
-        {/* §8.2 Privacy Mode Consent Prompt (Private / On-demand) */}
+        {/* §8.2 Privacy Mode Consent Prompt (Private) */}
         {consentPendingLang && (
           <div className="rounded-[12px] border border-[var(--pill-border)] bg-[var(--pill-bg)] p-2.5 text-[12px] text-[var(--pill-text)]">
             <p className="font-semibold">{t("translation_consent_title")}</p>
@@ -834,7 +837,7 @@ export function MessageBubble({
         >
           <AlertTriangle className="h-[13px] w-[13px]" />
           <span>{translateError}</span>
-          <span className="font-semibold text-[var(--text-link)]">· {t("translation_retry", undefined, "Try again")}</span>
+          <span className="font-semibold text-[var(--pill-text)]">· {t("translation_retry", undefined, "Try again")}</span>
         </button>
       );
     }
@@ -847,7 +850,7 @@ export function MessageBubble({
             ? t("translation_pill_from", { language: sourceLabelForMeta })
             : `${t("chat_translated_label")} · ${targetLabelForPill}`}
         </span>
-        <span className="font-semibold text-[var(--text-link)]">
+        <span className="font-semibold text-[var(--pill-text)]">
           ·{" "}
           {showOriginalExpanded
             ? t("translation_pill_show_translation", undefined, "Show translation")

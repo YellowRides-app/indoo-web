@@ -88,7 +88,7 @@ export function AppLanguageScreen() {
                   </span>
                   {selected && (
                     <span className="rounded-full bg-[var(--primary)] p-1">
-                      <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />
+                      <Check className="h-3.5 w-3.5 text-[var(--on-primary)]" strokeWidth={3} />
                     </span>
                   )}
                 </button>

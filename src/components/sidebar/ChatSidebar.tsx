@@ -851,9 +851,18 @@ function ChatRowPreview({ chat, isTyping, selfId }: { chat: LocalChat; isTyping:
 
   const mine = last ? last.senderId === selfId : chat.lastMessageSenderId === selfId;
   let text: string;
-  if (last && last.contentType === "undecryptable") {
-    text = "";
-  } else if (last && last.contentType === "poll") {
+  const encrypted =
+    (last && last.contentType === "undecryptable") ||
+    (!last && chat.lastMessagePreview === waitingPlaceholder());
+  if (encrypted) {
+    return (
+      <p className="flex min-w-0 items-center gap-1 truncate text-[14px] italic text-[var(--text-tertiary)]">
+        <Lock className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">{t("chat_waiting_for_this_message")}</span>
+      </p>
+    );
+  }
+  if (last && last.contentType === "poll") {
     text = `${t("chat_poll")} · ${t("chat_preview_poll_options", { count: last.meta?.pollOptions?.length ?? 0 })}`;
   } else if (last && last.contentType === "voice_note") {
     const d = last.meta?.durationSecs;
@@ -866,6 +875,8 @@ function ChatRowPreview({ chat, isTyping, selfId }: { chat: LocalChat; isTyping:
     text = raw === waitingPlaceholder() ? "" : raw.startsWith("__INDOO_V1__:") ? decodeRichPayload(raw).decodedText : raw;
   }
   text = text.trim();
+  // Key-exchange control payload ({"senderId":…,"groupId":…}), not a message.
+  if (/^\{.*"senderId"/s.test(text)) text = "";
 
   if (!text) {
     const hint = chat.kind === "group" ? t("chat_list_empty_group") : t("chat_list_empty_direct");

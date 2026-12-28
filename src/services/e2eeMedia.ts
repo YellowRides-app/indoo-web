@@ -132,7 +132,9 @@ export async function uploadEncryptedMedia(
  */
 function onOwnServer(url: string): string {
   const m = url.match(/\/media\/([^/?#]+)\/file/);
-  return m ? `${GATEWAY_BASE_URL}/media/${m[1]}/file` : url;
+  // /raw streams the (still encrypted) bytes through the gateway: /file redirects
+  // to R2, which has no CORS rule for browsers, so fetch() failed there.
+  return m ? `${GATEWAY_BASE_URL}/media/${m[1]}/raw` : url;
 }
 
 const decrypted = new Map<string, string>();

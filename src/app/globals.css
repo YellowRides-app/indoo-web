@@ -254,6 +254,122 @@
   --pattern-size: 2px;
 }
 
+/* IndooChat, the default collection: Deep Emerald Teal 0B6E69, Midnight Blue
+   073B4C, Saffron Gold F4A62A, Muted Teal 134E4A, Deep Slate 0E161A, Off-White
+   E8EEF0. Mirrors IndoChatThemes.indoo / IndoChatDarkThemes.indoo in the app. */
+[data-collection="indoo"].light {
+  --bg-secondary: #F2F6F7;
+  --bg-tertiary: #E8EEF0;
+  --bg-input: #F2F6F7;
+  --bg-chip: #DDEFED;
+  --bubble-out-bg: #0B6E69;
+  --bubble-in-text: #0E161A;
+  --bubble-in-border: #DCE5E7;
+  --primary: #0B6E69;
+  --primary-dark: #073B4C;
+  --primary-light: #CDE5E3;
+  --accent: #F4A62A;
+  --text-primary: #0E161A;
+  --text-secondary: #47595F;
+  --text-tertiary: #56686E;
+  --text-timestamp: #56686E;
+  --text-sender-name: #0B6E69;
+  --text-link: #0B6E69;
+  --pill-bg: #FFF3DC;
+  --pill-text: #7A4A00;
+  --pill-border: #F7D9A3;
+  --pill-expanded-bg: #FFF9EE;
+  --nav-active: #0B6E69;
+  --nav-inactive: #56686E;
+  --appbar-text: #0E161A;
+  --appbar-icons: #47595F;
+  --appbar-border: #DFE7E9;
+  --input-field-bg: #F2F6F7;
+  --input-placeholder: #56686E;
+  --send-btn-bg: #0B6E69;
+  --tick-sent: #56686E;
+  --tick-delivered: #56686E;
+  --tick-read: #0B6E69;
+  --sys-msg-bg: #DCE5E7;
+  --sys-msg-text: #47595F;
+  --chatlist-divider: #DFE7E9;
+  --chatlist-active: #F2F6F7;
+  --unread-bg: #0B6E69;
+  --online: #177F62;
+  --pro-gold: #F4A62A;
+  --pro-gold-light: #FFF3DC;
+  --promo-bg: #0B6E69;
+  --badge-primary-bg: #0B6E691A;
+  --badge-primary-text: #0B6E69;
+  --badge-primary-border: #0B6E6933;
+  --on-primary: #FFFFFF;
+  --pattern-color: #0B6E69;
+  --pattern-opacity: .05;
+  --shadow-bubble-out: 0 1px 4px rgba(11, 110, 105, .06);
+}
+
+[data-collection="indoo"].dark {
+  --error: #FF5A50;
+  --bg-primary: #0E161A;
+  --bg-secondary: #18242A;
+  --bg-tertiary: #0B1215;
+  --bg-input: #18242A;
+  --bg-chip: #134E4A;
+  --bubble-out-bg: #134E4A;
+  --bubble-out-text: #E8EEF0;
+  --bubble-in-bg: #1D292F;
+  --bubble-in-text: #E8EEF0;
+  --bubble-in-border: #2A393F;
+  --primary: #5CC4BA;
+  --primary-dark: #0B6E69;
+  --primary-light: #5CC4BA;
+  --accent: #F4A62A;
+  --text-primary: #E8EEF0;
+  --text-secondary: #B2C0C4;
+  --text-tertiary: #93A5AA;
+  --text-timestamp: #A3B4B9;
+  --text-sender-name: #5CC4BA;
+  --text-link: #5CC4BA;
+  --pill-bg: #33290F;
+  --pill-text: #F4A62A;
+  --pill-border: #56431A;
+  --pill-expanded-bg: #0E161A;
+  --nav-bg: #0E161A;
+  --nav-active: #5CC4BA;
+  --nav-inactive: #93A5AA;
+  --nav-badge-bg: #5CC4BA;
+  --nav-badge-text: #0E161A;
+  --appbar-bg: #0E161A;
+  --appbar-text: #E8EEF0;
+  --appbar-icons: #A3B4B9;
+  --appbar-border: #233138;
+  --inputbar-bg: #0E161A;
+  --input-field-bg: #18242A;
+  --input-placeholder: #93A5AA;
+  --send-btn-bg: #0B6E69;
+  --send-btn-icon: #FFFFFF;
+  --tick-sent: #93A5AA;
+  --tick-delivered: #93A5AA;
+  --tick-read: #5CC4BA;
+  --sys-msg-bg: #18242A;
+  --sys-msg-text: #93A5AA;
+  --chatlist-bg: #0E161A;
+  --chatlist-item-bg: #0E161A;
+  --chatlist-divider: #233138;
+  --chatlist-active: #18242A;
+  --unread-bg: #5CC4BA;
+  --unread-text: #0E161A;
+  --online: #35C79A;
+  --pro-gold: #F4A62A;
+  --promo-bg: #134E4A;
+  --badge-primary-bg: #5CC4BA1A;
+  --badge-primary-text: #5CC4BA;
+  --badge-primary-border: #5CC4BA33;
+  --on-primary: #0E161A;
+  --pattern-color: #5CC4BA;
+  --pattern-opacity: .035;
+}
+
 @media (min-width: 768px) {
   :root {
     --r-bubble: 20px;
@@ -316,6 +432,17 @@ textarea {
     transparent calc(var(--pattern-size) / 2 + 0.5px)
   );
   background-size: var(--pattern-spacing) var(--pattern-spacing);
+}
+
+/* IndooChat themes: letters from many languages, same tile as the phone app
+   (IndooChat/tool/brand/make_language_wallpaper.swift). */
+[data-collection="indoo"] .chat-canvas {
+  background-image: url("/wallpapers/languages-light.svg");
+  background-size: 372px 348px;
+}
+
+[data-collection="indoo"].dark .chat-canvas {
+  background-image: url("/wallpapers/languages-dark.svg");
 }
 
 /* Message Bubbles */
@@ -384,6 +511,21 @@ textarea {
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* App loading splash (components/common/AppLoading.tsx) */
+@keyframes indoo-splash-bar {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+@keyframes indoo-splash-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+.indoo-splash-bar { animation: indoo-splash-bar 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.indoo-splash-float { animation: indoo-splash-float 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .indoo-splash-bar, .indoo-splash-float { animation: none; }
 }
 
 /* Touch devices: iOS zooms the page in when a field under 16px gets focus. */

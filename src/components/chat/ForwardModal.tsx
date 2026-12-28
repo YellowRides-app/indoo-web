@@ -196,7 +196,7 @@ export function ForwardModal({
               onClick={forward}
               className={cn(
                 "flex h-[52px] w-full items-center justify-center gap-2 rounded-[16px] text-[16px] font-bold",
-                enabled ? "bg-[var(--primary)] text-white" : "bg-[var(--bg-secondary)] text-[var(--text-tertiary)]"
+                enabled ? "bg-[var(--primary)] text-[var(--on-primary)]" : "bg-[var(--bg-secondary)] text-[var(--text-tertiary)]"
               )}
             >
               {sending ? (

@@ -12,7 +12,7 @@ import {
   TickCircle,
   Translate,
 } from "iconsax-react";
-import { CheckCircle2, Download, Info, Lock, MousePointerClick, Sparkles, Trash2, Wifi } from "lucide-react";
+import { CheckCircle2, Download, Info, Lock, Sparkles, Trash2, Wifi } from "lucide-react";
 import { apiRequest } from "@/services/apiClient";
 import { TRANSLATION_LANGUAGES, translationService } from "@/services/translationService";
 import { userService } from "@/services/userService";
@@ -92,7 +92,6 @@ export function TranslationModeExplainer({
   const t = useT();
   const options: Array<{ id: PrivacyMode; icon: typeof Lock; title: string; badge?: string; desc: string; disclaimer?: string }> = [
     { id: "private", icon: Lock, title: t("profile_private_mode"), badge: t("translation_mode_default_badge"), desc: t("translation_mode_private_desc") },
-    { id: "on_demand", icon: MousePointerClick, title: t("translation_mode_on_demand_title"), desc: t("translation_mode_on_demand_desc") },
     {
       id: "smart",
       icon: Sparkles,
@@ -453,7 +452,7 @@ export function TranslationLanguagesScreen() {
       <Column className="px-4 pb-10 pt-1">
         <div
           className="rounded-[24px] p-5 shadow-[0_10px_24px_color-mix(in_srgb,var(--primary)_25%,transparent)]"
-          style={{ background: "linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 75%, transparent))" }}
+          style={{ background: "linear-gradient(135deg, var(--send-btn-bg), color-mix(in srgb, var(--send-btn-bg) 75%, transparent))" }}
         >
           <div className="flex items-center">
             <span className="rounded-[14px] bg-white/20 p-2.5">

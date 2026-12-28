@@ -177,12 +177,14 @@ export function StatusViewer({
     if (progress >= 1) nextSegment();
   }, [progress, nextSegment]);
 
-  // Seen receipt (never for my own).
+  // Seen receipt. My own statuses are only remembered locally (greys the
+  // "My status" ring); the server gets no view from the owner.
   useEffect(() => {
-    if (!user || user.isMine || !segment?.id) return;
+    if (!user || !segment?.id) return;
     if (reported.current.has(segment.id)) return;
     reported.current.add(segment.id);
-    void statusApi.markViewed(segment.id);
+    if (user.isMine) statusApi.rememberOwnViewed(segment.id);
+    else void statusApi.markViewed(segment.id);
     onViewed(segment.id);
   }, [user, segment?.id, onViewed]);
 
@@ -266,12 +268,24 @@ export function StatusViewer({
     await sendToOwner(text);
   };
 
+  // The heart reacts to the status itself (the owner sees it in "Seen by");
+  // unlike a typed reply it is not sent into the chat. Tap again to undo.
+  const isLiked = liked[segment.id] ?? Boolean(segment.myReaction);
   const like = async () => {
-    if (liked[segment.id]) return;
-    setLiked((m) => ({ ...m, [segment.id]: true }));
-    setLikePulse(true);
-    window.setTimeout(() => setLikePulse(false), 200);
-    await sendToOwner("❤️");
+    const id = segment.id;
+    const next = !isLiked;
+    setLiked((m) => ({ ...m, [id]: next }));
+    if (next) {
+      setLikePulse(true);
+      window.setTimeout(() => setLikePulse(false), 200);
+    }
+    try {
+      await statusApi.react(id, next ? "❤️" : null);
+      segment.myReaction = next ? "❤️" : null;
+    } catch {
+      setLiked((m) => ({ ...m, [id]: !next }));
+      showToast(t("status_could_not_send_try_again"));
+    }
   };
 
   const doReport = async () => {
@@ -499,13 +513,13 @@ export function StatusViewer({
                     className="rounded-full p-2 transition-transform duration-200"
                     style={{
                       transform: likePulse ? "scale(1.5)" : "scale(1)",
-                      backgroundColor: liked[segment.id] ? "rgba(244,67,54,0.2)" : "transparent",
+                      backgroundColor: isLiked ? "rgba(244,67,54,0.2)" : "transparent",
                     }}
                   >
                     <Heart
                       size={22}
-                      variant={liked[segment.id] ? "Bold" : "Linear"}
-                      color={liked[segment.id] ? "#F44336" : "#fff"}
+                      variant={isLiked ? "Bold" : "Linear"}
+                      color={isLiked ? "#F44336" : "#fff"}
                     />
                   </button>
                 </div>
@@ -538,7 +552,7 @@ export function StatusViewer({
 
           {/* "Seen by" */}
           <BottomSheet open={viewersOpen} onClose={() => setViewersOpen(false)} title="Seen by">
-            <div className="px-4 pb-4 pt-2">
+            <div className="px-4 pb-1 pt-2">
               {viewersError ? (
                 <p className="p-4 text-[15px]">{t("status_could_not_load_viewers")}</p>
               ) : !viewers ? (
@@ -560,6 +574,7 @@ export function StatusViewer({
                           <p className="truncate text-[15px]">{v.displayName}</p>
                           <p className="text-[12px] text-[var(--text-secondary)]">{statusTimeLabel(v.viewedAt)}</p>
                         </div>
+                        {v.reaction && <span className="ml-auto text-[20px]">{v.reaction}</span>}
                       </div>
                     ))}
                   </div>

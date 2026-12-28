@@ -82,7 +82,6 @@ const WEB_FALLBACK_STRINGS: Record<string, string> = {
   translation_show_original: "Show original",
   translation_show_translation: "Show translation",
   translation_mode_private_desc: "Messages stay on the device. Nothing is translated automatically.",
-  translation_mode_on_demand_desc: "Nothing automatic. Asks for consent when cloud translation is needed.",
   translation_mode_smart_desc: "New messages are auto-translated as they arrive (server processing).",
   translation_consent_title: "Translate this message online?",
   translation_smart_cloud_disclaimer: "Smart mode sends incoming messages to the server for automatic translation.",

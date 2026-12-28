@@ -74,6 +74,7 @@ export function UpdatesPanel() {
 
   /** Greys the ring out locally before the next feed reload. */
   const onViewed = useCallback((statusId: string) => {
+    setMine((prev) => prev.map((s) => (s.id === statusId ? { ...s, viewedByMe: true } : s)));
     setOthers((prev) =>
       prev.map((u) =>
         u.statuses.some((s) => s.id === statusId)
@@ -212,9 +213,13 @@ export function UpdatesPanel() {
               }}
               className="relative h-[56px] w-[56px] shrink-0"
             >
-              <MyStatusAvatar photoUrl={user?.avatarUrl} hasStatus={mine.length > 0} />
+              <MyStatusAvatar
+                photoUrl={user?.avatarUrl}
+                hasStatus={mine.length > 0}
+                allSeen={mine.length > 0 && mine.every((s) => s.viewedByMe)}
+              />
               <span className="absolute -bottom-[2px] -right-[2px] flex h-[20px] w-[20px] items-center justify-center rounded-full border-2 border-[var(--chatlist-bg)] bg-[var(--primary)]">
-                <Add size={12} color="#fff" />
+                <Add size={12} color="var(--on-primary)" />
               </span>
             </button>
             <div className="ml-4 min-w-0 flex-1">
@@ -320,12 +325,29 @@ function SectionTitle({ children, className }: { children: React.ReactNode; clas
   );
 }
 
-function MyStatusAvatar({ photoUrl, hasStatus }: { photoUrl?: string | null; hasStatus: boolean }) {
+function MyStatusAvatar({
+  photoUrl,
+  hasStatus,
+  allSeen,
+}: {
+  photoUrl?: string | null;
+  hasStatus: boolean;
+  /** I watched all my own statuses: grey ring, like a seen contact. */
+  allSeen: boolean;
+}) {
   const { shown: src, broken, onImgError } = useAvatarSrc(photoUrl);
   return (
     <span
       className="flex h-full w-full items-center justify-center rounded-full p-[2px]"
-      style={{ border: `2px solid ${hasStatus ? "var(--primary)" : "var(--bg-secondary)"}` }}
+      style={{
+        border: `2px solid ${
+          !hasStatus
+            ? "var(--bg-secondary)"
+            : allSeen
+              ? "color-mix(in srgb, var(--text-secondary) 30%, transparent)"
+              : "var(--primary)"
+        }`,
+      }}
     >
       <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[var(--bg-secondary)]">
         {src && !broken ? (

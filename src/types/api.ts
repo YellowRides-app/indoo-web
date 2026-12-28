@@ -39,6 +39,9 @@ export const OtpVerifyResponseSchema = z.object({
   expiresIn: z.number().nullable().optional(),
   isNewUser: z.boolean().nullable().optional(),
   devOtp: z.string().nullable().optional(),
+  /** Two-step verification is on: no tokens yet, send the PIN with pinToken. */
+  pinRequired: z.boolean().nullable().optional(),
+  pinToken: z.string().nullable().optional(),
 });
 
 export type OtpVerifyResponse = z.infer<typeof OtpVerifyResponseSchema>;
@@ -118,6 +121,8 @@ export const ConversationDtoSchema = z.object({
   id: z.string(),
   type: z.string().default("DIRECT"),
   name: z.string().nullable().optional(),
+  // /conversations sends the group name as "title".
+  title: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
   iconUrl: z.string().nullable().optional(),
   createdAt: z.string().nullable().optional(),

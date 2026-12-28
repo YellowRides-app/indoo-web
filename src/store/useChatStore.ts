@@ -6,7 +6,7 @@ import { DEFAULT_EN_STRINGS, i18nService } from "@/services/i18nService";
 
 export type ChatFilterTab = "all" | "unread" | "favourites" | "groups";
 export type WsConnectionStatus = "disconnected" | "connecting" | "reconnecting" | "connected";
-export type PrivacyMode = "private" | "on_demand" | "smart";
+export type PrivacyMode = "private" | "smart";
 export type EnginePriority = "auto" | "indictrans2" | "google";
 export interface CustomChatList {
   id: string;
@@ -394,8 +394,11 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
       const lockPass = localStorage.getItem("indoochat-chat-lock-pin");
 
       const resolvedMode: PrivacyMode =
-        pMode === "smart" || pMode === "on_demand" || pMode === "private"
-          ? pMode
+        // "on_demand" from older versions worked like Private.
+        pMode
+          ? pMode === "smart"
+            ? "smart"
+            : "private"
           : auto === "1"
             ? "smart"
             : "private";

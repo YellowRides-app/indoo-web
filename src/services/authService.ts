@@ -113,6 +113,7 @@ export const authService = {
         headers: {
           "X-Device-Id": deviceId,
           "X-Platform": "web",
+          "X-Device-Name": browserDeviceName(),
         },
         body: {
           phone,
@@ -126,6 +127,25 @@ export const authService = {
       OtpVerifyResponseSchema
     );
 
+    if (res.accessToken && res.refreshToken) {
+      useAuthStore.getState().setTokens(res.accessToken, res.refreshToken);
+      await this.hydrateCurrentUser();
+    }
+    return res;
+  },
+
+  /** Second step when the account has a two-step PIN. */
+  async verifyPin(pinToken: string, pin: string): Promise<OtpVerifyResponse> {
+    const res = await apiRequest(
+      "/auth/verify-pin",
+      {
+        method: "POST",
+        auth: false,
+        headers: { "X-Device-Name": browserDeviceName() },
+        body: { pinToken, pin },
+      },
+      OtpVerifyResponseSchema
+    );
     if (res.accessToken && res.refreshToken) {
       useAuthStore.getState().setTokens(res.accessToken, res.refreshToken);
       await this.hydrateCurrentUser();

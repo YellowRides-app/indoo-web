@@ -40,7 +40,7 @@ export function CallAvatar({ name, src: raw, size }: { name: string; src?: strin
   const initial = name.trim() ? String.fromCodePoint(name.trim().codePointAt(0) ?? 63).toUpperCase() : "?";
   return (
     <span
-      className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--primary)] font-semibold text-white"
+      className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--primary)] font-semibold text-[var(--on-primary)]"
       style={{ width: size, height: size, fontSize: size * 0.4 }}
     >
       {initial}

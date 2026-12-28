@@ -67,7 +67,17 @@ const LANG_NAMES: Record<string, string> = {
   tr: "Turkish",
   th: "Thai",
 };
-const langDisplayName = (code?: string | null) => (code ? LANG_NAMES[code] ?? code : "Hindi");
+const langDisplayName = (code?: string | null) => {
+  if (!code) return "Hindi";
+  if (LANG_NAMES[code]) return LANG_NAMES[code];
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "language" }).of(code.replace("_", "-"));
+    if (name && name.toLowerCase() !== code.toLowerCase()) return name;
+  } catch {
+    /* unknown code */
+  }
+  return code;
+};
 
 /** about_text.dart displayAboutText. */
 function displayAboutText(about?: string | null): string {

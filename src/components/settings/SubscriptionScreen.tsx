@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, Languages, Globe, Sparkles } from "lucide-react";
 import { apiRequest } from "@/services/apiClient";
 import { useChatStore } from "@/store/useChatStore";
 import { useThemeStore } from "@/store/useThemeStore";
+import { translate, useT } from "@/lib/i18n";
+import { ConfirmDialog } from "@/components/common/Dialogs";
 import { useSettingsNav, Spinner } from "./ui";
 
 /** GET /api/v1/subscription */
@@ -16,19 +18,29 @@ export interface SubscriptionStatus {
   available?: boolean;
   price?: string | null;
   currency?: string | null;
+  /** once | apple | google | cashfree: where the current plan is managed. */
+  source?: string | null;
+  /** periodEnd is a renewal date, not an end date. */
+  autoRenew?: boolean;
+  /** Sold in the phone app, through its store. */
+  storeAvailable?: boolean;
+  /** India: a monthly UPI or card mandate instead of a single payment. */
+  autopayAvailable?: boolean;
+  /** Cashfree needs an email for a mandate and the account has none. */
+  autopayNeedsEmail?: boolean;
 }
 
 const INK = "#111113";
 const GOLD = "#C8A96A";
 
-function money(s: SubscriptionStatus, amount?: string): string {
+export function money(s: Pick<SubscriptionStatus, "currency" | "price">, amount?: string): string {
   const symbols: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£", AED: "AED " };
   return `${symbols[s.currency ?? ""] ?? `${s.currency} `}${amount ?? s.price}`;
 }
 
 function perDay(s: SubscriptionStatus): string {
   const p = Number.parseFloat(s.price ?? "") || 0;
-  return `Less than ${money(s, (p / 30).toFixed(s.currency === "INR" ? 1 : 2))} a day`;
+  return money(s, (p / 30).toFixed(s.currency === "INR" ? 1 : 2));
 }
 
 const fmt = (n: number) => String(n).replace(/(\d)(?=(\d{3})+$)/g, "$1,");
@@ -41,6 +53,11 @@ interface CashfreeCheckout {
     paymentDetails?: unknown;
     redirect?: boolean;
   }>;
+  /**
+   * Posts a form to the window named by redirectTarget and resolves at once, long before anything
+   * is paid. There is no modal: "_modal" would only be a window with that name.
+   */
+  subscriptionsCheckout: (o: { subsSessionId: string; redirectTarget: string }) => Promise<{ error?: { message?: string } }>;
 }
 type CashfreeFactory = (o: { mode: "sandbox" | "production" }) => CashfreeCheckout;
 
@@ -58,23 +75,127 @@ function loadCashfree(): Promise<CashfreeFactory> {
   });
 }
 
+const verifyAutopay = (subscriptionId: string) =>
+  apiRequest<SubscriptionStatus>("/api/v1/subscription/autopay/verify", { method: "POST", body: { subscriptionId } });
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PAY_TAB = "indoochat-autopay";
+/** The mandate being paid for, so closing or reloading this page does not lose it. */
+const PENDING = "indoochat-autopay-pending";
+const POLL_MS = 5_000;
+const POLL_FOR_MS = 10 * 60_000;
+
 /** SubscriptionScreen (features/subscription/subscription_screen.dart). */
 export function SubscriptionScreen() {
   const nav = useSettingsNav();
+  const t = useT();
   const showToast = useChatStore((s) => s.showToast);
   const dark = useThemeStore((s) => s.theme === "dark");
   const [status, setStatus] = useState<SubscriptionStatus | null>(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  /** Id of the mandate being paid for in the other tab. */
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const checking = useRef(false);
 
   const load = useCallback(() => {
     setError(false);
     setStatus(null);
-    apiRequest<SubscriptionStatus>("/api/v1/subscription", { method: "GET" })
-      .then((s) => setStatus(s))
-      .catch(() => setError(true));
+    const read = () => apiRequest<SubscriptionStatus>("/api/v1/subscription", { method: "GET" });
+    const pending = localStorage.getItem(PENDING);
+    localStorage.removeItem(PENDING);
+    // Paid, but this page was closed before it heard: ask once more.
+    (pending ? verifyAutopay(pending).catch(read) : read()).then((s) => setStatus(s)).catch(() => setError(true));
   }, []);
   useEffect(load, [load]);
+
+  const stopWaiting = useCallback(() => {
+    localStorage.removeItem(PENDING);
+    setWaiting(null);
+  }, []);
+
+  /** [asked]: the user pressed the button, so say it when nothing is paid yet. */
+  const check = useCallback(
+    async (id: string, asked: boolean) => {
+      if (checking.current) return;
+      checking.current = true;
+      try {
+        const s = await verifyAutopay(id);
+        if (s.active && remainingOf(s) > 0) {
+          stopWaiting();
+          setStatus(s);
+          showToast(translate("plan_payment_done"));
+        } else if (asked) showToast(translate("plan_payment_not_confirmed"));
+      } catch {
+        if (asked) showToast(translate("plan_payment_not_confirmed"));
+      } finally {
+        checking.current = false;
+      }
+    },
+    [showToast, stopWaiting]
+  );
+
+  useEffect(() => {
+    if (!waiting) return;
+    const started = Date.now();
+    const poll = setInterval(() => {
+      if (Date.now() - started > POLL_FOR_MS) {
+        stopWaiting();
+        showToast(translate("plan_payment_not_confirmed"));
+      } else void check(waiting, false);
+    }, POLL_MS);
+    // Browsers slow timers in background tabs, so ask as soon as the user is back.
+    const back = () => document.visibilityState === "visible" && void check(waiting, false);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      clearInterval(poll);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [waiting, check, showToast, stopWaiting]);
+
+  const startAutopay = async () => {
+    const address = email.trim();
+    if (status?.autopayNeedsEmail && !EMAIL.test(address)) {
+      showToast(t("web_plan_email_invalid"));
+      return;
+    }
+    setBusy(true);
+    // Opened during the click, or the browser blocks it. Blocked anyway: pay in this tab.
+    const tab = window.open("", PAY_TAB);
+    try {
+      const d = await apiRequest<{ subscriptionId: string; subscriptionSessionId: string; environment?: string }>("/api/v1/subscription/autopay", {
+        method: "POST",
+        body: address ? { email: address } : {},
+      });
+      const Cashfree = await loadCashfree();
+      const cf = Cashfree({ mode: d.environment === "production" ? "production" : "sandbox" });
+      localStorage.setItem(PENDING, d.subscriptionId);
+      const result = await cf.subscriptionsCheckout({ subsSessionId: d.subscriptionSessionId, redirectTarget: tab ? PAY_TAB : "_self" });
+      if (result.error) throw new Error(result.error.message);
+      setWaiting(d.subscriptionId);
+    } catch {
+      tab?.close();
+      localStorage.removeItem(PENDING);
+      showToast(t("plan_payment_start_failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelAutopay = async () => {
+    setConfirmCancel(false);
+    setBusy(true);
+    try {
+      setStatus(await apiRequest<SubscriptionStatus>("/api/v1/subscription/autopay/cancel", { method: "POST", body: {} }));
+      showToast(t("plan_autopay_cancelled"));
+    } catch {
+      showToast(t("community_action_failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const buy = async () => {
     setBusy(true);
@@ -87,21 +208,22 @@ export function SubscriptionScreen() {
       const cf = Cashfree({ mode: d.environment === "production" ? "production" : "sandbox" });
       const result = await cf.checkout({ paymentSessionId: d.paymentSessionId, redirectTarget: "_modal" });
       if (result.error) {
-        showToast(result.error.message || "Payment cancelled");
+        showToast(result.error.message || t("plan_payment_cancelled"));
         setBusy(false);
         return;
       }
       try {
-        await apiRequest("/api/v1/subscription/verify", { method: "POST", body: { orderId: d.orderId } });
+        const s = await apiRequest<SubscriptionStatus>("/api/v1/subscription/verify", { method: "POST", body: { orderId: d.orderId } });
         load();
-        showToast("Subscription active. Happy chatting!");
+        // A plan is only sold when none has characters left, so this is true only if the order was paid.
+        showToast(s.active && remainingOf(s) > 0 ? t("plan_payment_done") : t("plan_payment_not_confirmed"));
       } catch {
-        showToast("Payment received; activating shortly.");
+        showToast(t("plan_payment_not_confirmed"));
       } finally {
         setBusy(false);
       }
     } catch {
-      showToast("Could not start payment. Please try again.");
+      showToast(t("plan_payment_start_failed"));
       setBusy(false);
     }
   };
@@ -117,7 +239,7 @@ export function SubscriptionScreen() {
       <div className="flex h-full w-full items-center justify-center" style={{ background: surface }}>
         {error ? (
           <button type="button" onClick={load} className="rounded-[20px] px-4 py-2 text-[14px] font-medium" style={{ color: text }}>
-            Could not load. Tap to retry
+            {t("safety_could_not_load_retry")}
           </button>
         ) : (
           <Spinner color={GOLD} />
@@ -130,12 +252,44 @@ export function SubscriptionScreen() {
   const remaining = remainingOf(s);
   const daysLeft = s.periodEnd ? Math.min(9999, Math.max(0, Math.floor((new Date(s.periodEnd).getTime() - Date.now()) / 86_400_000))) : null;
   const locked = s.active && remaining > 0;
-  const until = s.periodEnd ? ` till ${new Date(s.periodEnd).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : "";
+  const date = s.periodEnd ? new Date(s.periodEnd).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+  /** Renews by itself, or was bought in a store and still runs. */
+  const managed = s.active && (!!s.autoRenew || s.source === "apple" || s.source === "google");
+  const autopay = !!s.autopayAvailable;
+  const price = s.price ? money(s) : "";
+  const action = managed
+    ? s.source === "cashfree"
+      ? { label: t("plan_cancel_autopay"), run: () => setConfirmCancel(true), danger: true }
+      : null
+    : locked
+      ? { label: date ? t("plan_active_until", { date }) : t("plan_active") }
+      : autopay
+        ? { label: t("web_plan_autopay", { price }), run: startAutopay }
+        : s.available
+          ? { label: s.active ? t("plan_renew", { price }) : t("plan_continue", { price }), run: buy }
+          : null;
+  const note = managed
+    ? [
+        s.autoRenew && remaining === 0 ? t("plan_chars_return", { date }) : !s.autoRenew ? t("plan_active_until", { date }) : "",
+        s.source !== "cashfree" ? t("plan_manage_elsewhere") : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : locked
+      ? t("plan_renew_later")
+      : autopay
+        ? t("web_plan_autopay_note", { price })
+        : s.available
+          ? t("plan_secure_payment")
+          : "";
+  const askEmail = !managed && !locked && autopay && !!s.autopayNeedsEmail;
   const features: Array<{ icon: typeof Languages; title: string; sub: string }> = [
-    { icon: Languages, title: "45,000 characters every month", sub: "About 1,500 everyday messages" },
-    { icon: Globe, title: "400+ languages", sub: "Every Indian language and the world's major ones" },
-    { icon: Sparkles, title: "Automatic translation", sub: "Incoming messages, in your language" },
-    { icon: CalendarDays, title: "No auto-debit", sub: "30 days per payment. Renew anytime" },
+    { icon: Languages, title: t("plan_feature_chars"), sub: t("plan_feature_chars_desc") },
+    { icon: Globe, title: t("plan_feature_langs"), sub: t("plan_feature_langs_desc") },
+    { icon: Sparkles, title: t("plan_feature_auto"), sub: t("plan_feature_auto_desc") },
+    autopay || managed || !s.available
+      ? { icon: CalendarDays, title: t("plan_feature_cancel"), sub: t("plan_feature_cancel_desc") }
+      : { icon: CalendarDays, title: t("plan_feature_no_debit"), sub: t("plan_feature_no_debit_desc") },
   ];
 
   return (
@@ -148,22 +302,22 @@ export function SubscriptionScreen() {
               <ChevronLeft className="h-6 w-6 text-white rtl:rotate-180" />
             </button>
             <span className="mt-1 rounded-[30px] px-3 py-1.5 text-[11px] font-semibold tracking-[2px]" style={{ color: GOLD, border: `1px solid ${GOLD}99` }}>
-              {s.active ? "PREMIUM · ACTIVE" : "INDOOCHAT PREMIUM"}
+              {s.active ? t("plan_premium_active").toUpperCase() : "INDOOCHAT PREMIUM"}
             </span>
             <p className="mt-5 whitespace-pre-line text-center text-[28px] font-semibold leading-[1.2] tracking-[-0.5px] text-white">
-              {"Talk to anyone,\nin any language."}
+              {t("plan_tagline")}
             </p>
             <span className="my-6 h-px w-8" style={{ background: `${GOLD}80` }} />
             {s.available ? (
               <>
                 <div className="flex items-end justify-center">
                   <span className="text-[44px] font-light leading-none tracking-[-1px] text-white">{money(s)}</span>
-                  <span className="mb-1.5 ms-2 text-[15px] text-[#9A9893]">per month</span>
+                  <span className="mb-1.5 ms-2 text-[15px] text-[#9A9893]">{t("plan_per_month")}</span>
                 </div>
-                <p className="mt-2 text-[13px] text-[#6F6E6A]">{perDay(s)}</p>
+                <p className="mt-2 text-[13px] text-[#6F6E6A]">{t("plan_per_day", { price: perDay(s) })}</p>
               </>
             ) : (
-              <p className="text-[18px] text-white">Coming soon in your country</p>
+              !s.active && <p className="text-[18px] text-white">{t(s.storeAvailable ? "web_plan_phone_only" : "plan_coming_soon")}</p>
             )}
           </div>
         </div>
@@ -172,16 +326,19 @@ export function SubscriptionScreen() {
           {s.active && (
             <div className="mb-7 rounded-[18px] p-5" style={{ background: card, border: `1px solid ${line}` }}>
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold tracking-[2px]" style={{ color: muted }}>
-                  CHARACTERS LEFT
+                <span className="text-[13px]" style={{ color: muted }}>
+                  {t("plan_chars_left", { limit: fmt(s.charLimit) })}
                 </span>
-                {daysLeft != null && <span className="text-[13px]" style={{ color: muted }}>{`${daysLeft} days left`}</span>}
+                {daysLeft != null && (
+                  <span className="ms-3 text-end text-[13px]" style={{ color: muted }}>
+                    {s.autoRenew ? t("plan_renews_on", { date }) : t("plan_days_left", { days: daysLeft })}
+                  </span>
+                )}
               </div>
               <div className="mt-2.5 flex items-end">
                 <span className="text-[34px] font-light leading-none tracking-[-0.5px]" style={{ color: text }}>
                   {fmt(remaining)}
                 </span>
-                <span className="mb-[3px] ms-1.5 text-[14px]" style={{ color: muted }}>{`/ ${fmt(s.charLimit)}`}</span>
               </div>
               <div className="mt-4 h-[3px] overflow-hidden rounded-[2px]" style={{ background: line }}>
                 <div className="h-full" style={{ width: `${s.charLimit === 0 ? 0 : (remaining / s.charLimit) * 100}%`, background: GOLD }} />
@@ -189,7 +346,7 @@ export function SubscriptionScreen() {
             </div>
           )}
           <p className="text-[12px] font-semibold tracking-[2px]" style={{ color: muted }}>
-            INCLUDED
+            {t("plan_included").toUpperCase()}
           </p>
           <div className="mt-3 overflow-hidden rounded-[18px]" style={{ background: card, border: `1px solid ${line}` }}>
             {features.map((f, i) => {
@@ -212,28 +369,79 @@ export function SubscriptionScreen() {
         </div>
       </div>
 
-      {s.available && (
+      {(action || note) && (
         <div className="shrink-0 px-5 py-3.5" style={{ background: card, borderTop: `1px solid ${line}` }}>
           <div className="mx-auto flex max-w-[720px] flex-col items-center">
-            <button
-              type="button"
-              disabled={busy || locked}
-              onClick={buy}
-              className="flex h-[54px] w-full items-center justify-center rounded-[14px] text-[16px] font-semibold tracking-[0.2px]"
-              style={
-                busy || locked
-                  ? { background: line, color: muted }
-                  : { background: dark ? GOLD : INK, color: dark ? INK : "#FFFFFF" }
-              }
-            >
-              {busy ? <Spinner size={20} color={muted} /> : locked ? `Plan active${until}` : s.active ? `Renew  ·  ${money(s)}` : `Continue  ·  ${money(s)}`}
-            </button>
-            <p className="mt-2.5 text-[12px]" style={{ color: muted }}>
-              {locked ? "You can renew once your characters run out or the plan ends" : "Secure payment by Cashfree"}
-            </p>
+            {waiting ? (
+              <>
+                <p role="status" className="mb-3 text-center text-[14px]" style={{ color: text }}>
+                  {t("web_plan_waiting")}
+                </p>
+                <div className="flex w-full gap-3">
+                  <button type="button" onClick={stopWaiting} className="h-[54px] flex-1 rounded-[14px] text-[16px] font-semibold" style={{ background: line, color: text }}>
+                    {t("legal_close")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void check(waiting, true)}
+                    className="h-[54px] flex-1 rounded-[14px] text-[16px] font-semibold"
+                    style={{ background: dark ? GOLD : INK, color: dark ? INK : "#FFFFFF" }}
+                  >
+                    {t("web_plan_check")}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                {askEmail && (
+                  <input
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={t("web_plan_email")}
+                    aria-label={t("web_plan_email")}
+                    className="mb-3 h-[50px] w-full rounded-[14px] bg-transparent px-4 text-[16px] outline-none"
+                    style={{ color: text, border: `1px solid ${muted}` }}
+                  />
+                )}
+                {action && (
+                  <button
+                    type="button"
+                    disabled={busy || !action.run}
+                    onClick={action.run}
+                    className="flex min-h-[54px] w-full items-center justify-center rounded-[14px] px-3 text-[16px] font-semibold tracking-[0.2px]"
+                    style={
+                      busy || !action.run
+                        ? { background: line, color: muted }
+                        : action.danger
+                          ? { background: "var(--error)", color: "#FFFFFF" }
+                          : { background: dark ? GOLD : INK, color: dark ? INK : "#FFFFFF" }
+                    }
+                  >
+                    {busy ? <Spinner size={20} color={muted} /> : action.label}
+                  </button>
+                )}
+                {note && (
+                  <p className="mt-2.5 text-center text-[12px]" style={{ color: muted }}>
+                    {note}
+                  </p>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmCancel}
+        title={t("plan_cancel_autopay")}
+        message={t("plan_cancel_autopay_confirm", { date })}
+        confirmLabel={t("plan_cancel_autopay")}
+        cancelLabel={t("profile_go_back")}
+        destructive
+        onConfirm={cancelAutopay}
+        onCancel={() => setConfirmCancel(false)}
+      />
     </div>
   );
 }

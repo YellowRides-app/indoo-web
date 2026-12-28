@@ -22,19 +22,9 @@ import { useChatStore, type SettingsTab } from "@/store/useChatStore";
 import { authService } from "@/services/authService";
 import { apiRequest } from "@/services/apiClient";
 import { Avatar } from "@/components/common/Avatar";
+import { money, type SubscriptionStatus } from "@/components/settings/SubscriptionScreen";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-
-/** GET /api/v1/subscription (same shape the phone reads). */
-interface SubscriptionStatus {
-  active: boolean;
-  charLimit: number;
-  charsUsed: number;
-  periodEnd?: string | null;
-  available?: boolean;
-  price?: string | null;
-  currency?: string | null;
-}
 
 /** "+918929071632" → "+91 89290 71632" (Indian numbers, as the phone shows them). */
 function formatPhone(raw?: string | null): string {
@@ -256,7 +246,7 @@ export function YouPanel() {
           <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
             {plan?.active
               ? `${t("profile_plan_used", { used: plan.charsUsed.toLocaleString() })}${daysLeft == null ? "" : ` · ${t("profile_plan_days_left", { count: daysLeft })}`}`
-              : t("profile_plan_offer", { price: plan?.price ? `₹${plan.price}` : "₹" })}
+              : plan?.available && plan.price ? t("profile_plan_offer", { price: money(plan) }) : t("plan_tagline")}
           </p>
           <div className="mt-3 flex gap-2">
             <button

@@ -153,9 +153,11 @@ export function QuickCameraModal({ open, onOpenChange }: QuickCameraModalProps) 
     const stream = streamRef.current;
     if (!stream) return;
     try {
-      const preferredMime = MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
-        ? "video/webm;codecs=vp8,opus"
-        : "video/webm";
+      // H.264 MP4 first: iPhones can't play WebM, and the server refuses it.
+      const preferredMime =
+        ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/webm;codecs=vp8,opus"].find((m) =>
+          MediaRecorder.isTypeSupported(m)
+        ) ?? "video/webm";
       const recorder = new MediaRecorder(stream, { mimeType: preferredMime });
       recorderRef.current = recorder;
       chunksRef.current = [];
@@ -170,7 +172,7 @@ export function QuickCameraModal({ open, onOpenChange }: QuickCameraModalProps) 
           blob,
           previewUrl: URL.createObjectURL(blob),
           kind: "video",
-          filename: `video-${Date.now()}.webm`,
+          filename: `video-${Date.now()}.${mime.includes("mp4") ? "mp4" : "webm"}`,
           mimeType: mime.split(";")[0],
         });
         setStep("review");
@@ -381,7 +383,7 @@ export function QuickCameraModal({ open, onOpenChange }: QuickCameraModalProps) 
                     <button
                       type="button"
                       onClick={snapPhoto}
-                      className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[var(--primary)] text-white shadow-lg transition active:scale-95"
+                      className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[var(--primary)] text-[var(--on-primary)] shadow-lg transition active:scale-95"
                       title={t("web_camera_capture_photo", undefined, "Capture photo")}
                     >
                       <Camera className="h-6 w-6" />

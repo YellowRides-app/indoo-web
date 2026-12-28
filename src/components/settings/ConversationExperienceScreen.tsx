@@ -240,7 +240,7 @@ export function ConversationExperienceScreen() {
                     <>
                       <span className="pointer-events-none absolute inset-0 rounded-[20px] border-[2.5px] border-[var(--primary)]" />
                       <span className="absolute end-2 top-2 rounded-full bg-[var(--primary)] p-1 shadow-[0_0_4px_rgba(0,0,0,0.2)]">
-                        <Check className="h-3 w-3 text-white" strokeWidth={3} />
+                        <Check className="h-3 w-3 text-[var(--on-primary)]" strokeWidth={3} />
                       </span>
                     </>
                   )}
@@ -278,9 +278,9 @@ export function ConversationExperienceScreen() {
                   style={{ background: bg, boxShadow: selected ? `0 0 12px 2px color-mix(in srgb, ${bg} 40%, transparent)` : undefined }}
                 >
                   {selected ? (
-                    <Check className="h-[22px] w-[22px] text-white" strokeWidth={3} />
+                    <Check className={cn("h-[22px] w-[22px]", color ? "text-white" : "text-[var(--on-primary)]")} strokeWidth={3} />
                   ) : color == null ? (
-                    <Sparkles className="h-4 w-4 text-white" />
+                    <Sparkles className="h-4 w-4 text-[var(--on-primary)]" />
                   ) : null}
                 </span>
               </button>
