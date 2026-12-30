@@ -101,6 +101,7 @@ const REMOTE_GONE_MS = 30_000;
  */
 export function CallModal() {
   const t = useT();
+  const isAuthHydrated = useAuthStore((s) => s.isHydrated);
   const activeCall = useChatStore((s) => s.activeCall);
   const setActiveCall = useChatStore((s) => s.setActiveCall);
   const updateActiveCall = useChatStore((s) => s.updateActiveCall);
@@ -142,8 +143,9 @@ export function CallModal() {
 
   useEffect(() => {
     ensureCallStateListener();
+    if (!isAuthHydrated) return;
     void restoreActiveCallIfAny();
-  }, []);
+  }, [isAuthHydrated]);
 
   const bump = useCallback(() => setMediaRevision((n) => n + 1), []);
   const localVideoRef = useCallback((el: HTMLVideoElement | null) => {
@@ -574,12 +576,26 @@ export function CallModal() {
       try {
         await room.connect(lkUrl, authToken);
       } catch (e) {
-        console.warn("[call] LiveKit connect failed", lkUrl, e);
-        if (!disposed) {
-          noteCallEnd({ callId, status: "FAILED" });
-          void hangUpRef.current(true);
+        let reconnected = false;
+        try {
+          const join = await phoneCallApi.token(callId);
+          const freshUrl = livekitUrlOf(join) || lkUrl;
+          if (!disposed && join?.token && freshUrl) {
+            await room.connect(freshUrl, join.token);
+            useChatStore.getState().updateActiveCall({ authToken: join.token, livekitUrl: freshUrl });
+            reconnected = true;
+          }
+        } catch {
+          // Retry with fresh token failed too.
         }
-        return;
+        if (!reconnected) {
+          console.warn("[call] LiveKit connect failed", lkUrl, e);
+          if (!disposed) {
+            noteCallEnd({ callId, status: "FAILED" });
+            void hangUpRef.current(true);
+          }
+          return;
+        }
       }
       if (disposed) return;
       if (room.remoteParticipants.size > 0) peerJoined();

@@ -187,6 +187,7 @@ export function GroupCallScreen() {
   const connectedAt = useGroupCallStore((s) => s.connectedAt);
   useGroupCallStore((s) => s.revision); // re-render on media changes
   const selfUser = useAuthStore((s) => s.user);
+  const isAuthHydrated = useAuthStore((s) => s.isHydrated);
   const oneToOneActive = useChatStore((s) => Boolean(s.activeCall));
   const viewport = useViewport();
   const [addOpen, setAddOpen] = useState(false);
@@ -194,7 +195,10 @@ export function GroupCallScreen() {
   const [quality, setQuality] = useState<"auto" | "hd" | "fullHd">("auto");
   const [selfFocused, setSelfFocused] = useState(false);
 
-  useEffect(() => ensureGroupCallListener(), []);
+  useEffect(() => {
+    if (!isAuthHydrated) return;
+    ensureGroupCallListener();
+  }, [isAuthHydrated]);
 
   const connected = phase === "connected";
   const live = phase === "connecting" || phase === "connected";

@@ -6,7 +6,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -189,7 +189,7 @@ export default function LoginPage() {
 
   // QR Countdown & Auto-refresh
   useEffect(() => {
-    if (mode !== "qr" || qrStatus === "loading") return;
+    if (mode !== "qr" || qrStatus === "loading" || qrStatus === "scanned" || linkWelcome) return;
     const timer = setInterval(() => {
       setQrSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -200,7 +200,7 @@ export default function LoginPage() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [mode, qrStatus]);
+  }, [mode, qrStatus, linkWelcome]);
 
   // Wait for the phone to approve this link (WS /link/{linkId}).
   // t is read through a ref so a late /i18n load doesn't reopen the socket.
@@ -614,15 +614,8 @@ export default function LoginPage() {
               </div>
             )}
 
-            <AnimatePresence mode="wait">
-              {mode === "qr" ? (
-                <motion.div
-                  key="qr-panel"
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  className="flex w-full max-w-xs flex-col items-center text-center"
-                >
+            {mode === "qr" ? (
+              <div key="qr-panel" className="flex w-full max-w-xs flex-col items-center text-center">
                   <div className="relative rounded-[4px] bg-white p-1.5">
                     {qrStatus === "loading" ? (
                       <div className="flex h-56 w-56 items-center justify-center">
@@ -682,15 +675,9 @@ export default function LoginPage() {
                     </button>
                   </div>
 
-                </motion.div>
-              ) : (
-                <motion.div
-                  key={`phone-panel-${step}`}
-                  initial={{ opacity: 0, x: 10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -10 }}
-                  className="w-full"
-                >
+              </div>
+            ) : (
+              <div key={`phone-panel-${step}`} className="w-full">
                   {step === "phone" && (
                     <form onSubmit={phoneForm.handleSubmit(onSendOtp)} className="space-y-4">
                       <div>
@@ -896,9 +883,8 @@ export default function LoginPage() {
                       </button>
                     </form>
                   )}
-                </motion.div>
-              )}
-            </AnimatePresence>
+              </div>
+            )}
           </div>
         </div>
 
