@@ -1,11 +1,12 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Chart2,
   Copy,
   DocumentText,
+  Edit2,
   Forward,
   Image as ImageIcon,
   InfoCircle,
@@ -21,7 +22,7 @@ import {
   User,
   VideoPlay,
 } from "iconsax-react";
-import { Flag } from "lucide-react";
+import { Flag, Pin } from "lucide-react";
 import type { LocalMessage } from "@/db/indooDb";
 import { useT } from "@/lib/i18n";
 import { useChatStore } from "@/store/useChatStore";
@@ -164,20 +165,17 @@ export function MessagePreviewCard({ message, isOwn, text }: { message: LocalMes
 }
 
 function MenuItem({ icon, label, onClick, danger }: { icon: ReactNode; label: string; onClick: () => void; danger?: boolean }) {
-  const color = danger ? "var(--error, #E5484D)" : "color-mix(in srgb, var(--text-primary) 90%, transparent)";
+  const color = danger ? "var(--error, #E5484D)" : "var(--text-primary)";
   return (
-    <>
-      <div className="h-[0.8px] bg-[color-mix(in_srgb,var(--appbar-border)_20%,transparent)]" />
-      <button
-        type="button"
-        onClick={onClick}
-        className="flex w-full items-center justify-between py-4 text-left text-[15px] transition hover:opacity-80"
-        style={{ color }}
-      >
-        <span>{label}</span>
-        <span className="opacity-70">{icon}</span>
-      </button>
-    </>
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13.5px] font-medium transition hover:bg-[var(--chatlist-active)]"
+      style={{ color }}
+    >
+      <span className="shrink-0 opacity-80">{icon}</span>
+      <span className="truncate">{label}</span>
+    </button>
   );
 }
 
@@ -186,13 +184,17 @@ export interface MessageActionsSheetProps {
   onClose: () => void;
   message: LocalMessage;
   isOwn: boolean;
+  anchorPoint?: { x: number; y: number } | null;
+  anchorRect?: { left: number; right: number; top: number; bottom: number } | null;
   /** The translation shown for this message, if any. */
   translatedText?: string | null;
   /** Original text currently expanded under the translation. */
   isExpanded: boolean;
   canTranslate: boolean;
   onReply: () => void;
+  onEdit?: () => void;
   onStar: () => void;
+  onPin?: () => void;
   onInfo?: () => void;
   onForward: () => void;
   onReport: () => void;
@@ -203,11 +205,63 @@ export interface MessageActionsSheetProps {
   onToggleReaction: (emoji: string) => void;
 }
 
-/** message_actions_menu.dart MessageActionsMenu (modal bottom sheet). */
+/** Compact floating message actions menu anchored beside the message bubble. */
 export function MessageActionsSheet(p: MessageActionsSheetProps) {
   const t = useT();
-  const { message, isOwn } = p;
+  const { message, isOwn, anchorPoint, anchorRect } = p;
   const text = clean(p.translatedText) || clean(message.decodedText);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; ready: boolean }>({
+    top: 80,
+    left: 16,
+    ready: false,
+  });
+
+  useLayoutEffect(() => {
+    if (!p.open) return;
+    const place = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const pad = 12;
+      const el = menuRef.current;
+      const menuW = el?.offsetWidth || 216;
+      const menuH = el?.offsetHeight || 320;
+
+      let left: number;
+      let top: number;
+
+      if (anchorPoint) {
+        left = anchorPoint.x;
+        top = anchorPoint.y;
+        if (left + menuW > vw - pad) left = anchorPoint.x - menuW;
+        if (top + menuH > vh - pad) top = anchorPoint.y - menuH;
+      } else if (anchorRect) {
+        const spaceRight = vw - anchorRect.right - pad;
+        const spaceLeft = anchorRect.left - pad;
+        if (isOwn) {
+          left = spaceLeft >= menuW ? anchorRect.left - menuW - 8 : anchorRect.right - menuW;
+        } else {
+          left = spaceRight >= menuW ? anchorRect.right + 8 : anchorRect.left;
+        }
+        top = anchorRect.top;
+        if (top + menuH > vh - pad) {
+          top = Math.max(pad, anchorRect.bottom - menuH);
+        }
+      } else {
+        left = (vw - menuW) / 2;
+        top = (vh - menuH) / 2;
+      }
+
+      left = Math.max(pad, Math.min(left, vw - menuW - pad));
+      top = Math.max(pad, Math.min(top, vh - menuH - pad));
+      setPos({ top, left, ready: true });
+    };
+
+    place();
+    const raf = requestAnimationFrame(place);
+    return () => cancelAnimationFrame(raf);
+  }, [p.open, anchorPoint, anchorRect, isOwn]);
+
   const act = (fn: () => void) => () => {
     p.onClose();
     fn();
@@ -216,78 +270,84 @@ export function MessageActionsSheet(p: MessageActionsSheetProps) {
   return (
     <Dialog.Root open={p.open} onOpenChange={(o) => !o && p.onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/10" />
         <Dialog.Content
+          ref={menuRef}
           aria-describedby={undefined}
           onClick={(e) => e.stopPropagation()}
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92vh] w-full max-w-[520px] overflow-y-auto px-4 pb-6 outline-none"
+          style={{
+            top: pos.top,
+            left: pos.left,
+            opacity: pos.ready ? 1 : 0,
+          }}
+          className="fixed z-50 w-[216px] max-w-[calc(100vw-24px)] max-h-[82vh] overflow-y-auto rounded-[16px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] py-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.18)] outline-none transition-opacity duration-75"
         >
           <Dialog.Title className="sr-only">{t("chat_react")}</Dialog.Title>
-          <div className="rounded-[32px] bg-[var(--bg-primary)] px-6 pb-6 pt-3 shadow-[0_10px_30px_rgba(0,0,0,0.1)]">
-            <div className="mx-auto h-1 w-10 rounded-[2px] bg-[color-mix(in_srgb,var(--text-tertiary)_10%,transparent)]" />
-            <div className="h-6" />
-            <div className="w-full rounded-[20px] border-[0.5px] border-[color-mix(in_srgb,var(--appbar-border)_20%,transparent)] bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] p-5">
-              <MessagePreviewCard message={message} isOwn={isOwn} text={text} />
-            </div>
-            <div className="h-6" />
-            <p className="text-[15px] text-[color-mix(in_srgb,var(--text-primary)_70%,transparent)]">{t("chat_react")}</p>
-            <div className="h-4" />
-            <div className="flex overflow-x-auto">
-              {SHEET_REACTIONS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={act(() => p.onToggleReaction(emoji))}
-                  className="me-3 shrink-0 rounded-full bg-[var(--bg-secondary)] p-2.5 text-[22px] leading-none transition hover:scale-110"
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-            <div className="h-6" />
-            <MenuItem icon={<Send2 size={20} color="currentColor" />} label={t("chat_action_reply")} onClick={act(p.onReply)} />
-            <MenuItem
-              icon={message.isStarred ? <StarSlash size={20} color="currentColor" /> : <Star1 size={20} color="currentColor" />}
-              label={message.isStarred ? t("unstar_action") : t("star_action")}
-              onClick={act(p.onStar)}
-            />
-            {p.onInfo && isOwn && (
-              <MenuItem icon={<InfoCircle size={20} color="currentColor" />} label={t("chat_action_info")} onClick={act(p.onInfo)} />
-            )}
-            <MenuItem icon={<Forward size={20} color="currentColor" />} label={t("chat_action_forward")} onClick={act(p.onForward)} />
-            {/* Web extra: copy the shown text to the clipboard. */}
-            {text && (message.contentType === "text" || Boolean(message.meta?.text)) && (
-              <MenuItem
-                icon={<Copy size={20} color="currentColor" />}
-                label={t("chat_link_copy")}
-                onClick={act(() => {
-                  void navigator.clipboard
-                    ?.writeText(text)
-                    .then(() => useChatStore.getState().showToast(t("chat_link_copied")))
-                    .catch(() => undefined);
-                })}
-              />
-            )}
-            {!isOwn && <MenuItem icon={<Flag className="h-5 w-5" />} label="Report" onClick={act(p.onReport)} />}
-            {p.canTranslate && !p.translatedText && (
-              <MenuItem icon={<Translate size={20} color="currentColor" />} label={t("chat_translate")} onClick={act(p.onTranslate)} />
-            )}
-            {p.translatedText && !isOwn && (
-              <>
-                <MenuItem
-                  icon={<Translate size={20} color="currentColor" />}
-                  label={p.isExpanded ? "Hide original" : "See original"}
-                  onClick={act(p.onSeeOriginal)}
-                />
-                <MenuItem
-                  icon={<Refresh size={20} color="currentColor" />}
-                  label={t("chat_action_translate_again")}
-                  onClick={act(p.onTranslateAgain)}
-                />
-              </>
-            )}
-            <MenuItem icon={<Trash size={20} color="currentColor" />} label={t("chat_action_delete")} onClick={act(p.onDelete)} danger />
+          <div className="flex items-center justify-between gap-0.5 px-2.5 py-1.5">
+            {SHEET_REACTIONS.slice(0, 6).map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={act(() => p.onToggleReaction(emoji))}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-[17px] leading-none transition hover:scale-115 hover:bg-[var(--bg-secondary)]"
+              >
+                {emoji}
+              </button>
+            ))}
           </div>
+          <div className="my-1 h-[0.8px] bg-[color-mix(in_srgb,var(--appbar-border)_40%,transparent)]" />
+          <MenuItem icon={<Send2 size={16} color="currentColor" />} label={t("chat_action_reply")} onClick={act(p.onReply)} />
+          {p.onEdit && isOwn && !message.isDeleted && message.contentType === "text" && (
+            <MenuItem icon={<Edit2 size={16} color="currentColor" />} label={t("common_edit", undefined, "Edit")} onClick={act(p.onEdit)} />
+          )}
+          <MenuItem
+            icon={message.isStarred ? <StarSlash size={16} color="currentColor" /> : <Star1 size={16} color="currentColor" />}
+            label={message.isStarred ? t("unstar_action") : t("star_action")}
+            onClick={act(p.onStar)}
+          />
+          {p.onInfo && isOwn && (
+            <MenuItem icon={<InfoCircle size={16} color="currentColor" />} label={t("chat_action_info")} onClick={act(p.onInfo)} />
+          )}
+          <MenuItem icon={<Forward size={16} color="currentColor" />} label={t("chat_action_forward")} onClick={act(p.onForward)} />
+          {p.onPin && !message.isDeleted && (
+            <MenuItem
+              icon={<Pin className="h-4 w-4" />}
+              label={message.meta?.pinnedAt ? t("chat_action_unpin") : t("chat_action_pin")}
+              onClick={act(p.onPin)}
+            />
+          )}
+          {text && (message.contentType === "text" || Boolean(message.meta?.text)) && (
+            <MenuItem
+              icon={<Copy size={16} color="currentColor" />}
+              label={t("chat_link_copy")}
+              onClick={act(() => {
+                void navigator.clipboard
+                  ?.writeText(text)
+                  .then(() => useChatStore.getState().showToast(t("chat_link_copied")))
+                  .catch(() => undefined);
+              })}
+            />
+          )}
+          {!isOwn && <MenuItem icon={<Flag className="h-4 w-4" />} label="Report" onClick={act(p.onReport)} />}
+          {p.canTranslate && !p.translatedText && (
+            <MenuItem icon={<Translate size={16} color="currentColor" />} label={t("chat_translate")} onClick={act(p.onTranslate)} />
+          )}
+          {p.translatedText && !isOwn && (
+            <>
+              <MenuItem
+                icon={<Translate size={16} color="currentColor" />}
+                label={p.isExpanded ? "Hide original" : "See original"}
+                onClick={act(p.onSeeOriginal)}
+              />
+              <MenuItem
+                icon={<Refresh size={16} color="currentColor" />}
+                label={t("chat_action_translate_again")}
+                onClick={act(p.onTranslateAgain)}
+              />
+            </>
+          )}
+          <div className="my-1 h-[0.8px] bg-[color-mix(in_srgb,var(--appbar-border)_40%,transparent)]" />
+          <MenuItem icon={<Trash size={16} color="currentColor" />} label={t("chat_action_delete")} onClick={act(p.onDelete)} danger />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

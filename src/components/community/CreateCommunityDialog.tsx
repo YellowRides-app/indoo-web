@@ -76,7 +76,12 @@ export function CreateCommunityScreen({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("community_new")}
+      className="fixed inset-0 z-50 flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]"
+    >
       <ScreenAppBar onBack={onClose} backLabel={t("common_back", undefined, "Back")} title={t("community_new")} />
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[720px] px-4 py-4">
@@ -128,9 +133,9 @@ export function CreateCommunityScreen({
       <button
         type="button"
         onClick={create}
-        disabled={creating}
+        disabled={creating || !name.trim()}
         aria-label={t("community_create")}
-        className="indoo-pressable fixed bottom-6 end-6 flex h-[56px] w-[56px] items-center justify-center rounded-[16px] bg-[var(--primary)] shadow-[var(--shadow-modal)]"
+        className="indoo-pressable fixed bottom-6 end-6 flex h-[56px] w-[56px] items-center justify-center rounded-[16px] bg-[var(--primary)] shadow-[var(--shadow-modal)] disabled:opacity-45"
       >
         {creating ? (
           <Loader2 className="h-5 w-5 animate-spin text-white" />

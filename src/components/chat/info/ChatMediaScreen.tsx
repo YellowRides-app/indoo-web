@@ -3,18 +3,21 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { DocumentText, Gallery, GallerySlash, Link, Link21, VideoPlay } from "iconsax-react";
-import { Video } from "lucide-react";
+import { Check, Download, Video } from "lucide-react";
 import { indooDb, type LocalMessage } from "@/db/indooDb";
 import { mediaService } from "@/services/mediaService";
+import { useAuthedSrc } from "@/components/status/statusApi";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { InfoScreen, formatBytes, mediaTimeLabel } from "./InfoUi";
 import { MediaViewer, buildViewerItems } from "@/components/chat/MediaViewer";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useChatStore } from "@/store/useChatStore";
 
 interface MediaItem {
   id: string;
   url: string;
+  thumbUrl?: string;
   mediaId?: string;
   isVideo: boolean;
   durationSecs?: number;
@@ -50,25 +53,28 @@ function splitContent(messages: LocalMessage[]) {
   const docs: LocalMessage[] = [];
   for (const m of sorted) {
     const meta = m.meta;
+    if (meta?.viewOnce || meta?.isViewOnce) continue;
     switch (m.contentType) {
       case "image":
       case "video":
-        if (meta?.mediaUrl)
+        if (meta?.mediaUrl || meta?.thumbUrl)
           media.push({
             id: m.id,
-            url: meta.mediaUrl,
-            mediaId: meta.mediaId,
+            url: meta?.mediaUrl || meta?.thumbUrl || "",
+            thumbUrl: meta?.thumbUrl,
+            mediaId: meta?.mediaId,
             isVideo: m.contentType === "video",
-            durationSecs: meta.durationSecs,
+            durationSecs: meta?.durationSecs,
             createdAt: m.createdAt,
           });
         break;
       case "media_album":
         (meta?.albumItems ?? []).forEach((it, i) => {
-          if (it.mediaUrl)
+          if (it.mediaUrl || it.thumbUrl)
             media.push({
               id: `${m.id}-${i}`,
-              url: it.mediaUrl,
+              url: it.mediaUrl || it.thumbUrl || "",
+              thumbUrl: it.thumbUrl,
               mediaId: it.mediaId,
               isVideo: it.kind === "video",
               createdAt: m.createdAt,
@@ -102,11 +108,14 @@ const formatDuration = (secs?: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-/** Loads the stored URL, refreshing it once from /media/{id} if it expired. */
+/** Loads the stored URL (with bearer auth if needed), falling back to thumbUrl or /media/{id}. */
 function StoredMedia({ item, className, controls }: { item: MediaItem; className?: string; controls?: boolean }) {
   const [src, setSrc] = useState(item.url);
   const [tried, setTried] = useState(false);
   const [failed, setFailed] = useState(false);
+  const authedSrc = useAuthedSrc(src || null);
+  const effectiveSrc = authedSrc ?? src;
+
   const onError = async () => {
     if (!tried && item.mediaId) {
       setTried(true);
@@ -118,17 +127,30 @@ function StoredMedia({ item, className, controls }: { item: MediaItem; className
     }
     setFailed(true);
   };
-  if (failed)
+
+  if (failed && item.thumbUrl) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={item.thumbUrl} alt="" className={className} />;
+  }
+  if (failed) {
     return (
       <div className={cn("flex items-center justify-center bg-[var(--bg-secondary)]", className)}>
         <GallerySlash size={24} color="var(--text-tertiary)" />
       </div>
     );
+  }
   return item.isVideo ? (
-    <video src={src} preload="metadata" controls={controls} onError={onError} className={className} />
+    <video
+      src={effectiveSrc}
+      poster={item.thumbUrl}
+      preload="metadata"
+      controls={controls}
+      onError={onError}
+      className={className}
+    />
   ) : (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt="" onError={onError} className={className} />
+    <img src={effectiveSrc} alt="" onError={onError} className={className} />
   );
 }
 
@@ -158,8 +180,12 @@ export function ChatMediaScreen({
 }) {
   const t = useT();
   const selfId = useAuthStore((s) => s.user?.userId);
+  const showToast = useChatStore((s) => s.showToast);
   const [tab, setTab] = useState<0 | 1 | 2>(0);
   const [viewer, setViewer] = useState<number | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [savingCount, setSavingCount] = useState<{ done: number; total: number } | null>(null);
   const messages = useLiveQuery(
     () => indooDb.messages.where("conversationId").equals(chatId).toArray(),
     [chatId]
@@ -202,6 +228,42 @@ export function ChatMediaScreen({
     </div>
   );
 
+  const downloadSelectedMedia = async (itemsToSave: MediaItem[]) => {
+    if (itemsToSave.length === 0 || savingCount) return;
+    setSavingCount({ done: 0, total: itemsToSave.length });
+    let saved = 0;
+    for (let i = 0; i < itemsToSave.length; i++) {
+      const m = itemsToSave[i];
+      try {
+        const res = await fetch(m.url);
+        if (res.ok) {
+          const blob = await res.blob();
+          const href = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = href;
+          const ext = blob.type.split("/")[1]?.split(";")[0] || (m.isVideo ? "mp4" : "jpg");
+          a.download = `IndooChat-${m.id}.${ext === "jpeg" ? "jpg" : ext}`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.setTimeout(() => URL.revokeObjectURL(href), 3000);
+          saved++;
+        }
+      } catch {
+        // skip failed item
+      }
+      setSavingCount({ done: i + 1, total: itemsToSave.length });
+    }
+    setSavingCount(null);
+    setSelectMode(false);
+    setSelectedIds(new Set());
+    showToast(
+      saved === itemsToSave.length
+        ? t("media_saved_count", { count: String(saved) })
+        : t("media_saved_some", { saved: String(saved), count: String(itemsToSave.length) })
+    );
+  };
+
   let body: ReactNode;
   if (!content) {
     body = (
@@ -215,32 +277,88 @@ export function ChatMediaScreen({
       content.media.length === 0 ? (
         <Empty icon={<Gallery size={48} color="var(--text-tertiary)" />} text={t("chat_media_empty_media")} />
       ) : (
-        <div className="grid grid-cols-3 gap-[2px] p-[2px] min-[600px]:grid-cols-4">
-          {content.media.map((m, i) => (
+        <div className="flex flex-col">
+          <div className="flex items-center justify-between border-b border-[var(--appbar-border)] px-3 py-2 text-[13px]">
             <button
-              key={m.id}
               type="button"
               onClick={() => {
-                const idx = viewerItems.findIndex((v) => v.key === m.id);
-                setViewer(idx >= 0 ? idx : i);
+                setSelectMode((v) => !v);
+                setSelectedIds(new Set());
               }}
-              className="relative aspect-square overflow-hidden bg-[var(--bg-secondary)]">
-              <StoredMedia item={m} className="h-full w-full object-cover" />
-              {m.isVideo && (
-                <span className="absolute bottom-1 left-1.5 flex items-center gap-[3px] text-white [text-shadow:0_0_4px_rgba(0,0,0,.8)]">
-                  <Video className="h-4 w-4 fill-white drop-shadow" />
-                  {formatDuration(m.durationSecs) && (
-                    <span className="text-[11.5px] font-semibold">{formatDuration(m.durationSecs)}</span>
-                  )}
-                </span>
-              )}
-              {m.isVideo && !m.url && (
-                <span className="absolute inset-0 flex items-center justify-center">
-                  <VideoPlay size={24} color="var(--text-tertiary)" />
-                </span>
-              )}
+              className="font-semibold text-[var(--primary)] hover:underline"
+            >
+              {selectMode ? t("common_cancel") : t("media_select")}
             </button>
-          ))}
+            <button
+              type="button"
+              disabled={savingCount !== null}
+              onClick={() =>
+                void downloadSelectedMedia(
+                  selectMode && selectedIds.size > 0
+                    ? content.media.filter((m) => selectedIds.has(m.id))
+                    : content.media
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--badge-primary-bg)] px-3 py-1 text-[12.5px] font-bold text-[var(--primary)] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {savingCount
+                ? t("media_saving", { done: String(savingCount.done), count: String(savingCount.total) })
+                : selectMode && selectedIds.size > 0
+                  ? t("media_save_count", { count: String(selectedIds.size) })
+                  : t("media_save_all", { count: String(content.media.length) })}
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-[2px] p-[2px] min-[600px]:grid-cols-4">
+            {content.media.map((m, i) => {
+              const checked = selectedIds.has(m.id);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    if (selectMode) {
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(m.id)) next.delete(m.id);
+                        else next.add(m.id);
+                        return next;
+                      });
+                      return;
+                    }
+                    const idx = viewerItems.findIndex((v) => v.key === m.id);
+                    setViewer(idx >= 0 ? idx : i);
+                  }}
+                  className="relative aspect-square overflow-hidden bg-[var(--bg-secondary)]"
+                >
+                  <StoredMedia item={m} className="h-full w-full object-cover" />
+                  {selectMode && (
+                    <span
+                      className={cn(
+                        "absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full border-2 shadow",
+                        checked ? "border-white bg-[var(--primary)] text-white" : "border-white bg-black/45"
+                      )}
+                    >
+                      {checked && <Check className="h-3 w-3" strokeWidth={3} />}
+                    </span>
+                  )}
+                  {m.isVideo && (
+                    <span className="absolute bottom-1 left-1.5 flex items-center gap-[3px] text-white [text-shadow:0_0_4px_rgba(0,0,0,.8)]">
+                      <Video className="h-4 w-4 fill-white drop-shadow" />
+                      {formatDuration(m.durationSecs) && (
+                        <span className="text-[11.5px] font-semibold">{formatDuration(m.durationSecs)}</span>
+                      )}
+                    </span>
+                  )}
+                  {m.isVideo && !m.url && (
+                    <span className="absolute inset-0 flex items-center justify-center">
+                      <VideoPlay size={24} color="var(--text-tertiary)" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
       );
   } else if (tab === 1) {

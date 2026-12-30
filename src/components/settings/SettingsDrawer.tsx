@@ -10,9 +10,9 @@ import { ChatBackupScreen, DataSyncScreen, ManageStorageScreen } from "./DataSyn
 import { IntelligenceScreen, TranslationLanguagesScreen } from "./IntelligenceScreen";
 import { useDevicePrefs } from "./prefs";
 import { ProfileEditScreen } from "./ProfileEditScreen";
-import { AccountSafetyScreen, BlockedContactsScreen, SecurityScreen } from "./SecurityScreen";
+import { AccountSafetyScreen, BlockedContactsScreen, DeleteAccountScreen, PrivacyAudienceScreen, SecurityScreen } from "./SecurityScreen";
 import { SubscriptionScreen } from "./SubscriptionScreen";
-import { SupportScreen } from "./SupportScreen";
+import { HelpCenterScreen, SupportScreen } from "./SupportScreen";
 import { SettingsNavContext, type SubScreen } from "./ui";
 
 /** Root screen of each You-tab row (the route profile_view_screen.dart pushes). */
@@ -57,6 +57,22 @@ function PushedScreen({ screen }: { screen: SubScreen }) {
       return <ChatBackupScreen />; // /settings/backup
     case "subscription":
       return <SubscriptionScreen />; // /subscription
+    case "help-center":
+      return <HelpCenterScreen />; // /settings/help
+    case "faq":
+      return <HelpCenterScreen faqOnly />; // /settings/help?section=faq
+    case "delete-account":
+      return <DeleteAccountScreen />; // /settings/delete-account
+    case "privacy-lastSeen":
+      return <PrivacyAudienceScreen topic="lastSeen" />;
+    case "privacy-photo":
+      return <PrivacyAudienceScreen topic="photo" />;
+    case "privacy-about":
+      return <PrivacyAudienceScreen topic="about" />;
+    case "privacy-status":
+      return <PrivacyAudienceScreen topic="status" />;
+    default:
+      return null;
   }
 }
 
@@ -64,6 +80,20 @@ function SectionStack({ tab }: { tab: SettingsTab }) {
   const closeSettingsDrawer = useChatStore((s) => s.closeSettingsDrawer);
   const [stack, setStack] = useState<SubScreen[]>([]);
   const top = stack[stack.length - 1];
+
+  useEffect(() => {
+    const resetStack = () => setStack([]);
+    const pushSub = (ev: Event) => {
+      const sub = (ev as CustomEvent<SubScreen>).detail;
+      if (sub) setStack([sub]);
+    };
+    window.addEventListener("indoo:open-profile-editor", resetStack);
+    window.addEventListener("indoo:push-settings-sub", pushSub);
+    return () => {
+      window.removeEventListener("indoo:open-profile-editor", resetStack);
+      window.removeEventListener("indoo:push-settings-sub", pushSub);
+    };
+  }, []);
 
   const nav = useMemo(
     () => ({

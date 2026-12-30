@@ -19,7 +19,6 @@ import {
   SearchNormal,
   SecuritySafe,
   Setting2,
-  ShieldTick,
   Star,
   User as UserIcon,
   UserAdd,
@@ -29,6 +28,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
 import { chatService } from "@/services/chatService";
 import { groupService } from "@/services/groupService";
+import { DpViewerModal } from "@/components/common/DpViewerModal";
 import { useAuthedSrc } from "@/components/status/statusApi";
 import { startGroupCall } from "@/components/calls/groupCallController";
 import { ConfirmDialog } from "@/components/common/Dialogs";
@@ -45,17 +45,13 @@ import {
   toast,
 } from "./InfoUi";
 import {
-  AddToListSheet,
   ChatLockDialog,
   ClearChatDialog,
-  DisappearingSheet,
   GroupReportSheet,
   ManageStorageSheet,
   MuteSheet,
   SaveToPhotosSheet,
   SecuritySheet,
-  disappearLabel,
-  exportChat,
   readSaveToPhotos,
   saveToPhotosLabel,
   toggleFavourite,
@@ -188,12 +184,10 @@ type Sheet =
   | "save"
   | "storage"
   | "lock"
-  | "disappear"
   | "security"
   | "settings"
   | "invite"
   | "addMembers"
-  | "lists"
   | "clear"
   | "report"
   | null;
@@ -217,13 +211,13 @@ export function GroupProfile({
   const t = useT();
   const selfId = useAuthStore((s) => s.user?.userId);
   const locked = useChatStore((s) => s.lockedChatIds.includes(chat.id));
-  const customLists = useChatStore((s) => s.customLists);
   const group = useGroupDetails(chat, version);
   const { members, error: membersError, reload: reloadMembers } = useGroupMembers(chat.id, version);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [saveToPhotos, setSaveToPhotos] = useState<SaveToPhotos>("byDefault");
   const [exitPlan, setExitPlan] = useState<ExitPlan | null>(null);
   const [announcementRole, setAnnouncementRole] = useState<"owner" | "member" | null>(null);
+  const [dpOpen, setDpOpen] = useState(false);
 
   useEffect(() => setSaveToPhotos(readSaveToPhotos(chat.id)), [chat.id]);
   useEffect(() => {
@@ -244,7 +238,6 @@ export function GroupProfile({
 
   const me = members?.find((m) => m.isMe);
   const isAdmin = Boolean(me && isAdminRole(me.role));
-  const listNames = customLists.filter((l) => l.chatIds.includes(chat.id)).map((l) => l.name);
   const memberCount = members?.length || group.memberCount;
 
   const startVoiceChat = async () => {
@@ -284,7 +277,14 @@ export function GroupProfile({
     >
       {/* Header */}
       <div className="flex flex-col items-center px-4 pb-4 pt-2 text-center">
-        <GroupAvatar url={group.avatarUrl} size={104} />
+        <button
+          type="button"
+          aria-label={group.title}
+          onClick={() => group.avatarUrl && setDpOpen(true)}
+          className="indoo-pressable cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+        >
+          <GroupAvatar url={group.avatarUrl} size={104} />
+        </button>
         <h3 className="mt-5 line-clamp-2 px-6 text-[20px] font-bold text-[var(--text-primary)]">{group.title}</h3>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
           <span className="text-[13px] text-[var(--text-secondary)]">{t("camera_group_label")}</span>
@@ -351,12 +351,6 @@ export function GroupProfile({
           onClick={() => setSheet("lock")}
         />
         <SectionItem
-          icon={<ShieldTick size={20} color="currentColor" />}
-          title={t("group_advanced_chat_privacy")}
-          trailingText={disappearLabel(t, chat.disappearingTtl)}
-          onClick={() => setSheet("disappear")}
-        />
-        <SectionItem
           icon={<SecuritySafe size={20} color="currentColor" />}
           title={t("profile_privacy")}
           subtitle={t("chat_encryption_notice")}
@@ -401,13 +395,6 @@ export function GroupProfile({
           color={SUCCESS}
           onClick={() => toggleFavourite(t, chat)}
         />
-        <SectionItem
-          title={t("chat_action_add_to_list")}
-          color={SUCCESS}
-          trailingText={listNames.length ? listNames.join(", ") : null}
-          onClick={() => setSheet("lists")}
-        />
-        <SectionItem title={t("chat_action_export")} color={SUCCESS} onClick={() => exportChat({ ...chat, title: group.title }, t("common_you"))} />
         <SectionItem title={t("chat_action_clear")} color={DESTRUCTIVE} isLast onClick={() => setSheet("clear")} />
       </SectionCard>
 
@@ -431,11 +418,9 @@ export function GroupProfile({
       <SaveToPhotosSheet chatId={chat.id} open={sheet === "save"} onClose={() => setSheet(null)} onChanged={setSaveToPhotos} />
       <ManageStorageSheet chatId={chat.id} open={sheet === "storage"} onClose={() => setSheet(null)} />
       <ChatLockDialog chat={chat} open={sheet === "lock"} onClose={() => setSheet(null)} />
-      <DisappearingSheet chat={chat} open={sheet === "disappear"} onClose={() => setSheet(null)} />
       <SecuritySheet
         open={sheet === "security"}
         onClose={() => setSheet(null)}
-        members={(members ?? []).filter((m) => !m.isMe)}
       />
       <GroupSettingsSheet groupId={chat.id} open={sheet === "settings"} onClose={() => setSheet(null)} />
       <InviteLinkSheet groupId={chat.id} open={sheet === "invite"} onClose={() => setSheet(null)} />
@@ -446,7 +431,6 @@ export function GroupProfile({
         onClose={() => setSheet(null)}
         onAdded={reloadMembers}
       />
-      <AddToListSheet chatId={chat.id} open={sheet === "lists"} onClose={() => setSheet(null)} />
       <ClearChatDialog chatId={chat.id} open={sheet === "clear"} onClose={() => setSheet(null)} />
       <GroupReportSheet chatId={chat.id} open={sheet === "report"} onClose={() => setSheet(null)} onLeft={onLeft} />
       <ConfirmDialog
@@ -467,6 +451,13 @@ export function GroupProfile({
             toast(serverMessage(e, "Could not exit group. Try again."));
           }
         }}
+      />
+      <DpViewerModal
+        open={dpOpen}
+        onClose={() => setDpOpen(false)}
+        name={group.title}
+        subtitle={t("chat_group_members", { count: memberCount })}
+        src={group.avatarUrl || null}
       />
     </InfoScreen>
   );

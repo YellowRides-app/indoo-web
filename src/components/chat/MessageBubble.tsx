@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { signalService } from "@/services/signal/signalService";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -37,8 +38,15 @@ import { MessageActionsSheet } from "@/components/chat/MessageActionsSheet";
 import { VideoThumb } from "@/components/chat/MediaViewer";
 import { mediaService } from "@/services/mediaService";
 import { chatService } from "@/services/chatService";
+import { soundService } from "@/services/soundService";
+import { apiRequest, isDevLocalSession } from "@/services/apiClient";
+import { looksForeign } from "@/services/foreignText";
+import { resolveReactionStyle, useAnimationPrefs, type ReactionStyle } from "@/components/settings/animationPrefs";
+import { renderReactionFrame, rxDurationMs } from "@/components/settings/ReactionCanvas";
+import { OnceViewerModal } from "@/components/chat/OnceViewerModal";
 import { wsClient } from "@/services/wsClient";
 import { useE2eeMediaSrc } from "@/services/e2eeMedia";
+import { useAuthedSrc } from "@/components/status/statusApi";
 import { TRANSLATION_LANGUAGES, translationService } from "@/services/translationService";
 
 const EMOJI_ONLY_RE =
@@ -97,6 +105,56 @@ function translationLanguageLabel(code: string, t: ReturnType<typeof useT>): str
   return name;
 }
 
+function AlbumTile({
+  item,
+  extraCount,
+  onClick,
+}: {
+  item: { kind?: "image" | "video"; mediaUrl: string; thumbUrl?: string };
+  extraCount: number;
+  onClick: () => void;
+}) {
+  const authed = useAuthedSrc(item.mediaUrl);
+  const src = item.mediaUrl.includes("/media/") ? authed : (authed ?? item.mediaUrl);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="relative aspect-square overflow-hidden bg-black/20"
+    >
+      {!src ? (
+        item.thumbUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.thumbUrl} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <span className="block h-full w-full bg-black/15" />
+        )
+      ) : item.kind === "video" ? (
+        <>
+          {item.thumbUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={item.thumbUrl} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
+          )}
+          <video src={src.includes("#") ? src : `${src}#t=0.1`} poster={item.thumbUrl} preload="metadata" muted playsInline className="pointer-events-none relative h-full w-full object-cover" />
+          <span className="absolute inset-0 flex items-center justify-center">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white">
+              <Play className="ms-0.5 h-4 w-4 fill-white" />
+            </span>
+          </span>
+        </>
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" className="h-full w-full object-cover" />
+      )}
+      {extraCount > 0 && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-[18px] font-bold text-white">
+          +{extraCount}
+        </div>
+      )}
+    </button>
+  );
+}
+
 interface MessageBubbleProps {
   message: LocalMessage;
   isOwn: boolean;
@@ -105,12 +163,14 @@ interface MessageBubbleProps {
   selectionMode?: boolean;
   selected?: boolean;
   onToggleSelect?: (msg: LocalMessage) => void;
-  /** Delete / Forward in the actions sheet enter selection mode with this message ticked. */
+  /** Forward in the actions menu enters selection mode with this message ticked. */
   onStartSelectMode?: (msg: LocalMessage, intent: "delete" | "forward") => void;
+  onDelete?: (msg: LocalMessage) => void;
   onJumpToReply?: (replyMessageId: string) => void;
   onReply: (msg: LocalMessage) => void;
   onReact: (msg: LocalMessage, emoji: string) => void;
   onStar: (msg: LocalMessage) => void;
+  onPin?: (msg: LocalMessage) => void;
   onMessageInfo: (msg: LocalMessage) => void;
   onReport: (msg: LocalMessage) => void;
   /** Opens the full-screen media viewer at this message (album: item index). */
@@ -127,10 +187,12 @@ export function MessageBubble({
   selected = false,
   onToggleSelect,
   onStartSelectMode,
+  onDelete,
   onJumpToReply,
   onReply,
   onReact,
   onStar,
+  onPin,
   onMessageInfo,
   onReport,
   onPreviewImage,
@@ -157,6 +219,34 @@ export function MessageBubble({
   const [mediaLoadError, setMediaLoadError] = useState(false);
   const [scamDismissed, setScamDismissed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [onceViewerOpen, setOnceViewerOpen] = useState(false);
+  const reactionStyle = useAnimationPrefs((s) => s.reactionStyle);
+  const reactionSound = useAnimationPrefs((s) => s.reactionSound);
+  const [activeReactionFx, setActiveReactionFx] = useState<{ emoji: string; key: number } | null>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+
+  const triggerReactionFx = (emoji: string) => {
+    soundService.playReaction(reactionStyle, reactionSound, emoji);
+    if (reactionStyle === "normal") return;
+    setActiveReactionFx({ emoji, key: Date.now() });
+  };
+  const [menuAnchor, setMenuAnchor] = useState<{
+    point?: { x: number; y: number } | null;
+    rect?: { left: number; right: number; top: number; bottom: number } | null;
+  }>({});
+
+  const openActionsMenu = (point?: { x: number; y: number }) => {
+    if (point) {
+      setMenuAnchor({ point, rect: null });
+    } else {
+      const r = bubbleRef.current?.getBoundingClientRect();
+      setMenuAnchor({
+        point: null,
+        rect: r ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom } : null,
+      });
+    }
+    setMenuOpen(true);
+  };
 
   // Phone-encrypted media (meta.e2ee): downloaded and decrypted in the browser.
   const e2eeMedia = useE2eeMediaSrc(
@@ -165,6 +255,7 @@ export function MessageBubble({
     message.meta?.mimeType
   );
   const isE2eeMedia = Boolean(message.meta?.e2ee?.k && message.meta?.mediaUrl);
+  const authedDirectSrc = useAuthedSrc(!isE2eeMedia ? (resolvedMediaUrl || message.meta?.mediaUrl) : null);
 
   useEffect(() => {
     setResolvedMediaUrl(message.meta?.mediaUrl);
@@ -190,7 +281,11 @@ export function MessageBubble({
     setMediaLoadError(true);
   };
 
-  const executeCloudTranslate = async (targetLang: string, skipCache = false) => {
+  const effectiveTranslateTarget = (rawLang: string) =>
+    rawLang === "hi" && /[\u0900-\u097F]/.test(message.decodedText) ? "en" : rawLang;
+
+  const executeCloudTranslate = async (rawTargetLang: string, skipCache = false) => {
+    const targetLang = effectiveTranslateTarget(rawTargetLang);
     setConsentPendingLang(null);
     setTranslatedLang(targetLang);
     setTranslateError(null);
@@ -200,6 +295,7 @@ export function MessageBubble({
       const cached = await indooDb.translations.get(cacheKey).catch(() => undefined);
       if (cached?.translatedText) {
         setTranslatedPreview(cached.translatedText);
+        setShowOriginalExpanded(false);
         if (cached.sourceLang) setDetectedSourceLang(cached.sourceLang);
         return;
       }
@@ -236,6 +332,7 @@ export function MessageBubble({
       }
 
       setTranslatedPreview(res.translatedText);
+      setShowOriginalExpanded(false);
       const src = res.fromLang || detectedSourceLang || "auto";
       setDetectedSourceLang(src);
       await indooDb.translations
@@ -288,12 +385,14 @@ export function MessageBubble({
     }
   };
 
-  const handleTranslateTo = async (targetLang: string, explicitUserTap = true) => {
+  const handleTranslateTo = async (rawTargetLang: string, explicitUserTap = true) => {
+    const targetLang = effectiveTranslateTarget(rawTargetLang);
     const cacheKey = `${message.id}:${targetLang}`;
     const cached = await indooDb.translations.get(cacheKey).catch(() => undefined);
     if (cached?.translatedText) {
       setTranslatedLang(targetLang);
       setTranslatedPreview(cached.translatedText);
+      setShowOriginalExpanded(false);
       if (cached.sourceLang) setDetectedSourceLang(cached.sourceLang);
       return;
     }
@@ -320,11 +419,12 @@ export function MessageBubble({
       void executeCloudTranslate(preferredTranslateLang);
     } else if (!isOwn && message.contentType === "text") {
       // Load cached translation silently if previously translated
+      const defaultTarget = effectiveTranslateTarget(preferredTranslateLang);
       indooDb.translations
-        .get(`${message.id}:${preferredTranslateLang}`)
+        .get(`${message.id}:${defaultTarget}`)
         .then((cached) => {
           if (cached?.translatedText) {
-            setTranslatedLang(preferredTranslateLang);
+            setTranslatedLang(defaultTarget);
             setTranslatedPreview(cached.translatedText);
             if (cached.sourceLang) setDetectedSourceLang(cached.sourceLang);
           }
@@ -390,53 +490,145 @@ export function MessageBubble({
     }
 
     const meta = message.meta;
-    const mediaSrc = isE2eeMedia ? e2eeMedia.src : resolvedMediaUrl || meta?.mediaUrl;
+    const rawDirect = resolvedMediaUrl || meta?.mediaUrl;
+    const needsAuthWait = Boolean(rawDirect && rawDirect.includes("/media/") && !rawDirect.startsWith("blob:") && !rawDirect.startsWith("data:"));
+    const mediaSrc = isE2eeMedia
+      ? e2eeMedia.src
+      : needsAuthWait
+        ? (authedDirectSrc ?? undefined)
+        : (authedDirectSrc || rawDirect);
+    const isUploadingMedia = Boolean(meta?.uploading);
 
-    // Encrypted media still downloading/decrypting (E2eeMediaStore on the phone).
+    // View Once (sealed capsule; never reveals thumbnail inside chat or gallery)
+    if ((meta?.viewOnce || meta?.isViewOnce) && (message.contentType === "image" || message.contentType === "video")) {
+      const opened = Boolean(meta.viewOnceOpened);
+      const isVid = message.contentType === "video";
+      const label = opened
+        ? t("chat_view_once_opened")
+        : isVid
+          ? t("chat_view_once_video")
+          : t("chat_view_once_photo");
+      return (
+        <button
+          type="button"
+          disabled={opened}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!opened) setOnceViewerOpen(true);
+          }}
+          className={cn(
+            "flex items-center gap-2.5 rounded-[14px] px-3 py-2 text-start transition",
+            opened ? "opacity-65 cursor-default" : "hover:brightness-95 cursor-pointer",
+            isOwn ? "bg-black/15 text-[var(--bubble-out-text)]" : "bg-[var(--bg-secondary)] text-[var(--text-primary)]"
+          )}
+        >
+          <span
+            className={cn(
+              "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-[11px] font-extrabold",
+              opened ? "border-dashed border-current opacity-65" : "border-current"
+            )}
+          >
+            1
+          </span>
+          <span className={cn("text-[14px] font-medium", opened && "italic")}>{label}</span>
+        </button>
+      );
+    }
+
+    // Media still loading/decrypting from encrypted store or authenticated media cache:
+    // render thumbnail preview + spinner instead of falling back to plain text.
     if (
-      isE2eeMedia &&
-      !e2eeMedia.src &&
+      ((isE2eeMedia && !e2eeMedia.src) || (!isE2eeMedia && needsAuthWait && !mediaSrc)) &&
       ["image", "video", "document", "voice_note", "audio"].includes(message.contentType)
     ) {
       return (
         <div className="space-y-1.5">
           <div
             className={cn(
-              "flex h-40 w-[240px] max-w-full items-center justify-center rounded-xl text-[12px]",
+              "relative flex h-40 w-[240px] max-w-full items-center justify-center overflow-hidden rounded-xl text-[12px]",
               isOwn ? "bg-black/15 text-white/85" : "bg-[var(--bg-secondary)] text-[var(--text-secondary)]"
             )}
           >
-            {e2eeMedia.failed ? (
-              t("media_error_loading_image", undefined, "Error loading image")
-            ) : (
-              <span className="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            {meta?.thumbUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={meta.thumbUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
             )}
+            <div className={cn("relative z-10 flex flex-col items-center justify-center gap-1.5", meta?.thumbUrl && "rounded-xl bg-black/45 px-3 py-2 text-white")}>
+              {isE2eeMedia && e2eeMedia.failed ? (
+                t("media_error_loading_image", undefined, "Error loading image")
+              ) : (
+                <>
+                  <span className="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                  {isUploadingMedia && <span className="text-[11px] font-semibold">{t("web_message_sending", undefined, "Sending…")}</span>}
+                </>
+              )}
+            </div>
           </div>
           {meta?.text && message.contentType !== "document" && <p className="text-[14px]">{meta.text}</p>}
         </div>
       );
     }
 
-    // §7.3 / §16 Undecryptable E2EE placeholder
-    if (message.contentType === "undecryptable") {
+    // Unsupported message type from a newer version of IndooChat
+    if (message.contentType === "unsupported") {
       return (
         <div className="space-y-1.5 py-0.5">
-          <p className="text-[14px] font-medium opacity-90">{t("chat_waiting_for_this_message")}</p>
-          <p className="text-[12px] opacity-75">{t("chat_this_may_take_a_while")}</p>
-          <button
-            type="button"
-            onClick={() => {
-              wsClient.send({
-                type: "sender_key_request",
-                conversationId: message.conversationId,
-                messageId: message.id,
-              });
-            }}
-            className="inline-flex items-center gap-1 rounded-[10px] border border-current/25 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide hover:bg-black/10"
-          >
-            <RefreshCw className="h-3 w-3" />
-            {t("chat_retry_encryption")}
-          </button>
+          <div className="flex items-center gap-1.5 text-[13px] italic opacity-85">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>{t("msg_update_app")}</span>
+          </div>
+        </div>
+      );
+    }
+
+    // §7.3 / §16 Undecryptable E2EE placeholder (unreadable_message.dart)
+    if (message.contentType === "undecryptable") {
+      const openFailed = meta?.openFailed === true;
+      const askToResend = () => {
+        const retried = signalService.retryGroupKey(message.ciphertext, message.conversationId);
+        if (!retried) {
+          wsClient.send({
+            type: "sender_key_request",
+            conversationId: message.conversationId,
+            messageId: message.id,
+          });
+        }
+        useChatStore.getState().showToast(t("msg_resend_asked"));
+      };
+      const tryAgain = async () => {
+        if (signalService.retryGroupKey(message.ciphertext, message.conversationId)) return;
+        await chatService.syncMessages(message.conversationId).catch(() => undefined);
+        const latest = await indooDb.messages.get(message.id).catch(() => undefined);
+        if (!latest || latest.contentType === "undecryptable") {
+          useChatStore.getState().showToast(t("msg_open_failed"));
+        }
+      };
+
+      return (
+        <div className="space-y-1.5 py-0.5">
+          <p className="text-[14px] font-medium opacity-90">
+            {openFailed ? t("msg_open_failed") : t("msg_waiting", undefined, t("chat_waiting_for_this_message"))}
+          </p>
+          {!openFailed && <p className="text-[12px] opacity-75">{t("chat_this_may_take_a_while")}</p>}
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => void (openFailed ? tryAgain() : askToResend())}
+              className="inline-flex items-center gap-1 rounded-[10px] border border-current/25 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide hover:bg-black/10"
+            >
+              <RefreshCw className="h-3 w-3" />
+              {openFailed ? t("msg_try_again") : t("chat_retry_encryption")}
+            </button>
+            {openFailed && (
+              <button
+                type="button"
+                onClick={askToResend}
+                className="inline-flex items-center gap-1 rounded-[10px] border border-current/25 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide hover:bg-black/10"
+              >
+                {t("msg_ask_resend")}
+              </button>
+            )}
+          </div>
         </div>
       );
     }
@@ -449,7 +641,7 @@ export function MessageBubble({
     // §7.3 / §16 Blocked media safety overlay
     if (meta?.blockedMedia && (message.contentType === "image" || message.contentType === "video")) {
       return (
-        <div className="flex min-w-[210px] max-w-[260px] flex-col items-center justify-center gap-1.5 rounded-[14px] border border-[#FF3B30]/35 bg-[#FF3B30]/10 p-4 text-center">
+        <div className="flex w-full max-w-[260px] flex-col items-center justify-center gap-1.5 rounded-[14px] border border-[#FF3B30]/35 bg-[#FF3B30]/10 p-4 text-center">
           <ShieldAlert className="h-6 w-6 text-[#FF3B30]" />
           <p className="text-[13px] font-semibold text-[#FF3B30]">{t("web_message_image_blocked", undefined, "This image was blocked")}</p>
           <p className="text-[11px] opacity-80">{t("web_message_hidden_by_moderation", undefined, "Hidden by IndooChat safety moderation.")}</p>
@@ -466,31 +658,12 @@ export function MessageBubble({
         <div className="space-y-1.5">
           <div className="grid max-w-[280px] grid-cols-2 gap-1 overflow-hidden rounded-[14px]">
             {visible.map((item, idx) => (
-              <button
+              <AlbumTile
                 key={idx}
-                type="button"
+                item={item}
+                extraCount={idx === 3 && extraCount > 0 ? extraCount : 0}
                 onClick={() => onPreviewImage(item.mediaUrl, message, idx)}
-                className="relative aspect-square overflow-hidden bg-black/20"
-              >
-                {item.kind === "video" ? (
-                  <>
-                    <video src={`${item.mediaUrl}#t=0.1`} preload="metadata" muted playsInline className="pointer-events-none h-full w-full object-cover" />
-                    <span className="absolute inset-0 flex items-center justify-center">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white">
-                        <Play className="ms-0.5 h-4 w-4 fill-white" />
-                      </span>
-                    </span>
-                  </>
-                ) : (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={item.mediaUrl} alt="" className="h-full w-full object-cover" />
-                )}
-                {idx === 3 && extraCount > 0 && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-[18px] font-bold text-white">
-                    +{extraCount}
-                  </div>
-                )}
-              </button>
+              />
             ))}
           </div>
           {meta.text && <p className="text-[14px]">{meta.text}</p>}
@@ -545,7 +718,7 @@ export function MessageBubble({
           {mediaLoadError ? (
             <div
               className={cn(
-                "flex min-w-[220px] flex-col gap-1.5 rounded-[14px] border p-3 text-[12px]",
+                "flex w-full max-w-[220px] flex-col gap-1.5 rounded-[14px] border p-3 text-[12px]",
                 isOwn
                   ? "border-white/25 bg-black/15 text-white"
                   : "border-[var(--appbar-border)] bg-[var(--bg-secondary)] text-[var(--text-primary)]"
@@ -562,7 +735,7 @@ export function MessageBubble({
             <button
               type="button"
               onClick={() => onPreviewImage(imgUrl, message)}
-              className="block overflow-hidden rounded-xl"
+              className="relative block overflow-hidden rounded-xl"
             >
               <img
                 src={imgUrl}
@@ -570,6 +743,12 @@ export function MessageBubble({
                 onError={() => void tryRefreshMediaUrl()}
                 className="max-h-72 w-full max-w-[260px] sm:max-w-[280px] rounded-xl object-cover transition hover:brightness-95"
               />
+              {isUploadingMedia && (
+                <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/35 text-[11px] font-semibold text-white">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                  <span>{t("web_message_sending", undefined, "Sending…")}</span>
+                </span>
+              )}
             </button>
           )}
           {meta?.text && (
@@ -588,7 +767,7 @@ export function MessageBubble({
           {mediaLoadError ? (
             <div
               className={cn(
-                "flex min-w-[220px] flex-col gap-1.5 rounded-[14px] border p-3 text-[12px]",
+                "flex w-full max-w-[220px] flex-col gap-1.5 rounded-[14px] border p-3 text-[12px]",
                 isOwn
                   ? "border-white/25 bg-black/15 text-white"
                   : "border-[var(--appbar-border)] bg-[var(--bg-secondary)] text-[var(--text-primary)]"
@@ -602,13 +781,22 @@ export function MessageBubble({
               </span>
             </div>
           ) : (
-            <VideoThumb
-              src={vidUrl}
-              durationSecs={meta?.durationSecs}
-              onOpen={() => onPreviewImage(vidUrl, message)}
-              onError={() => void tryRefreshMediaUrl()}
-              className="aspect-video max-h-72 w-[260px] max-w-full sm:w-[290px] rounded-xl"
-            />
+            <div className="relative overflow-hidden rounded-xl">
+              <VideoThumb
+                src={vidUrl}
+                poster={meta?.thumbUrl}
+                durationSecs={meta?.durationSecs}
+                onOpen={() => onPreviewImage(vidUrl, message)}
+                onError={() => void tryRefreshMediaUrl()}
+                className="aspect-video max-h-72 w-[260px] max-w-full sm:w-[290px] rounded-xl"
+              />
+              {isUploadingMedia && (
+                <span className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/40 text-[11px] font-semibold text-white">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                  <span>{t("web_message_sending", undefined, "Sending…")}</span>
+                </span>
+              )}
+            </div>
           )}
           {meta?.text && (
             <p className={cn("text-[14px]", isOwn ? "text-[var(--bubble-out-text)]" : "text-[var(--text-primary)]")}>
@@ -620,46 +808,145 @@ export function MessageBubble({
     }
 
     if (message.contentType === "document") {
+      const fileName = meta?.mediaName || t("chat_document");
+      const isImageDoc = Boolean(
+        mediaSrc && (meta?.mimeType?.startsWith("image/") || /\.(jpe?g|png|gif|webp|bmp|avif|svg)$/i.test(fileName))
+      );
+      const isPdfDoc = Boolean(
+        mediaSrc && (meta?.mimeType === "application/pdf" || /\.pdf$/i.test(fileName))
+      );
+      const isVideoDoc = Boolean(
+        mediaSrc && (meta?.mimeType?.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)$/i.test(fileName))
+      );
+      const extMatch = fileName.match(/\.([A-Za-z0-9]{1,6})$/);
+      const extBadge = extMatch ? extMatch[1].toUpperCase() : "FILE";
+      const sizeText = meta?.fileSize
+        ? meta.fileSize >= 1024 * 1024
+          ? `${(meta.fileSize / (1024 * 1024)).toFixed(1)} MB`
+          : `${(meta.fileSize / 1024).toFixed(1)} KB`
+        : meta?.mimeType || t("web_message_file", undefined, "File");
+
       return (
-        <a
-          href={mediaSrc || "#"}
-          download={meta?.mediaName || "document"}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={cn(
-            "flex w-full max-w-[260px] min-w-0 sm:min-w-[230px] items-center gap-3 rounded-[14px] border p-3 transition",
-            isOwn
-              ? "border-white/25 bg-black/15 text-white hover:bg-black/25"
-              : "border-[var(--appbar-border)] bg-[var(--bg-secondary)] text-[var(--text-primary)] hover:bg-[var(--chatlist-active)]"
-          )}
-        >
+        <div className="space-y-1.5">
           <div
             className={cn(
-              "flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px]",
+              "w-full max-w-[270px] min-w-[220px] overflow-hidden rounded-[14px] border transition",
               isOwn
-                ? "bg-white/20 text-white"
-                : "bg-[var(--badge-primary-bg)] text-[var(--primary)]"
+                ? "border-white/25 bg-black/15 text-white"
+                : "border-[var(--appbar-border)] bg-[var(--bg-secondary)] text-[var(--text-primary)]"
             )}
           >
-            <FileText className="h-5 w-5" />
+            {isImageDoc && mediaSrc && (
+              <button
+                type="button"
+                onClick={() => onPreviewImage(mediaSrc, message)}
+                className="relative block w-full overflow-hidden border-b border-white/10 bg-black/20"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={mediaSrc}
+                  alt={fileName}
+                  className="h-[144px] w-full object-cover transition hover:brightness-95"
+                />
+                {isUploadingMedia && (
+                  <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/40 text-[11px] font-semibold text-white">
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <span>{t("web_message_sending", undefined, "Sending…")}</span>
+                  </span>
+                )}
+              </button>
+            )}
+
+            {!isImageDoc && isVideoDoc && mediaSrc && (
+              <button
+                type="button"
+                onClick={() => onPreviewImage(mediaSrc, message)}
+                className="relative block h-[144px] w-full overflow-hidden border-b border-white/10 bg-black/30"
+              >
+                <video
+                  src={mediaSrc}
+                  poster={meta?.thumbUrl}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="h-full w-full object-cover"
+                />
+                <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                  {isUploadingMedia ? <Loader2 className="h-6 w-6 animate-spin" /> : <Play className="h-7 w-7 fill-white/90" />}
+                </span>
+              </button>
+            )}
+
+            {!isImageDoc && !isVideoDoc && isPdfDoc && mediaSrc && (
+              <a
+                href={mediaSrc}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="relative block h-[132px] w-full overflow-hidden border-b border-black/10 bg-white"
+              >
+                <iframe
+                  src={`${mediaSrc}#toolbar=0&navpanes=0&scrollbar=0&page=1`}
+                  title={fileName}
+                  className="pointer-events-none h-full w-full border-0"
+                />
+                <span className="absolute left-2 top-2 rounded-md bg-[#0E161A]/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  PDF
+                </span>
+                {isUploadingMedia && (
+                  <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/40 text-[11px] font-semibold text-white">
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <span>{t("web_message_sending", undefined, "Sending…")}</span>
+                  </span>
+                )}
+              </a>
+            )}
+
+            <a
+              href={mediaSrc || "#"}
+              download={fileName}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                "flex items-center gap-3 p-3 transition",
+                isOwn ? "hover:bg-black/15" : "hover:bg-[var(--chatlist-active)]"
+              )}
+            >
+              <div
+                className={cn(
+                  "flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-[12px] text-[10px] font-bold",
+                  isOwn ? "bg-white/20 text-white" : "bg-[var(--badge-primary-bg)] text-[var(--primary)]"
+                )}
+              >
+                {extBadge && extBadge.length <= 4 ? extBadge : <FileText className="h-5 w-5" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className={cn("truncate text-[13px] font-semibold", isOwn ? "text-white" : "text-[var(--text-primary)]")}>
+                  {fileName}
+                </p>
+                <p className={cn("text-[11px]", isOwn ? "text-white/75" : "text-[var(--text-secondary)]")}>
+                  {isUploadingMedia ? `${t("web_message_sending", undefined, "Sending…")} · ${sizeText}` : `${sizeText} · ${extBadge}`}
+                </p>
+              </div>
+              {isUploadingMedia ? (
+                <Loader2 className={cn("h-4 w-4 shrink-0 animate-spin", isOwn ? "text-white/90" : "text-[var(--primary)]")} />
+              ) : (
+                <Download className={cn("h-4 w-4 shrink-0", isOwn ? "text-white/85" : "text-[var(--appbar-icons)]")} />
+              )}
+            </a>
           </div>
-          <div className="min-w-0 flex-1">
-            <p className={cn("truncate text-[13px] font-semibold", isOwn ? "text-white" : "text-[var(--text-primary)]")}>
-              {meta?.mediaName || t("chat_document")}
+          {meta?.text && meta.text !== meta.mediaName && (
+            <p className={cn("text-[14px]", isOwn ? "text-[var(--bubble-out-text)]" : "text-[var(--text-primary)]")}>
+              {meta.text}
             </p>
-            <p className={cn("text-[11px]", isOwn ? "text-white/75" : "text-[var(--text-secondary)]")}>
-              {meta?.fileSize ? `${(meta.fileSize / 1024).toFixed(1)} KB` : meta?.mimeType || t("web_message_file", undefined, "File")}
-            </p>
-          </div>
-          <Download className={cn("h-4 w-4 shrink-0", isOwn ? "text-white/85" : "text-[var(--appbar-icons)]")} />
-        </a>
+          )}
+        </div>
       );
     }
 
     if (message.contentType === "voice_note" || message.contentType === "audio") {
       // audio_bubble.dart: file name, then the inline player.
       return (
-        <div className="w-[280px] max-w-full">
+        <div className="w-full min-w-0 max-w-[280px]">
           <p className="truncate text-[13px] font-semibold">
             {message.contentType === "audio" && meta?.mediaName ? meta.mediaName : t("chat_preview_voice")}
           </p>
@@ -776,18 +1063,18 @@ export function MessageBubble({
                   consentPendingLang,
               }, "Only this message will be sent to translate to {language}.")}
             </p>
-            <div className="mt-2 flex items-center gap-2">
+            <div className="mt-2 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => void executeCloudTranslate(consentPendingLang)}
-                className="rounded-full bg-[var(--primary)] px-3 py-1 text-[11px] font-semibold text-[var(--on-primary)]"
+                className="shrink-0 whitespace-nowrap rounded-full bg-[var(--primary)] px-3 py-1 text-[11px] font-semibold text-[var(--on-primary)]"
               >
                 {t("chat_translate")}
               </button>
               <button
                 type="button"
                 onClick={() => setConsentPendingLang(null)}
-                className="rounded-full px-2.5 py-1 text-[11px] font-medium hover:bg-black/10"
+                className="shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium hover:bg-black/10"
               >
                 {t("translation_consent_cancel")}
               </button>
@@ -837,7 +1124,27 @@ export function MessageBubble({
         </button>
       );
     }
-    if (!hasTranslationForMeta) return null;
+    if (!hasTranslationForMeta) {
+      if (
+        !isOwn &&
+        message.contentType === "text" &&
+        !message.isDeleted &&
+        message.decodedText.trim() &&
+        looksForeign(message.decodedText, preferredTranslateLang)
+      ) {
+        return (
+          <button
+            type="button"
+            onClick={() => void handleTranslateTo(preferredTranslateLang, true)}
+            className={cn(pill, "mx-1 font-semibold text-[var(--text-link)]")}
+          >
+            <Languages className="h-[13px] w-[13px]" />
+            <span>{t("chat_translate")}</span>
+          </button>
+        );
+      }
+      return null;
+    }
     return (
       <button type="button" onClick={() => setShowOriginalExpanded((v) => !v)} className={cn(pill, "mx-1")}>
         <Languages className="h-[13px] w-[13px]" />
@@ -862,7 +1169,7 @@ export function MessageBubble({
     onReply: () => onReply(message),
     onLongPress: () => {
       if (selectionMode) onToggleSelect?.(message);
-      else if (!message.isDeleted) setMenuOpen(true);
+      else if (!message.isDeleted) openActionsMenu();
     },
   });
 
@@ -886,7 +1193,7 @@ export function MessageBubble({
         // Touch long-press is handled by the gesture hook (Android also sends contextmenu).
         if ((e.nativeEvent as PointerEvent).pointerType === "touch") return;
         if (selectionMode) onToggleSelect?.(message);
-        else setMenuOpen(true);
+        else openActionsMenu({ x: e.clientX, y: e.clientY });
       }}
       style={{ touchAction: "pan-y" }}
       className={cn(
@@ -932,7 +1239,7 @@ export function MessageBubble({
 
       {/* Quick hover React + Reply beside outgoing bubbles (§19) */}
       {!message.isDeleted && isOwn && !selectionMode && (
-        <HoverReact onReact={(emoji) => onReact(message, emoji)} onMore={() => setMenuOpen(true)} label={t("chat_react")} />
+        <HoverReact onReact={(emoji) => onReact(message, emoji)} onMore={() => openActionsMenu()} label={t("chat_react")} />
       )}
       {!message.isDeleted && isOwn && (
         <button
@@ -949,8 +1256,9 @@ export function MessageBubble({
       )}
 
       <div
+        ref={bubbleRef}
         className={cn(
-          "flex min-w-0 flex-col max-w-[75%] min-[600px]:max-w-[65%] lg:max-w-[min(65%,560px)]",
+          "flex min-w-0 flex-col max-w-[84%] min-[600px]:max-w-[70%] lg:max-w-[min(65%,560px)]",
           isOwn ? "items-end" : "items-start"
         )}
         style={{
@@ -959,6 +1267,7 @@ export function MessageBubble({
         }}
       >
       <div
+        ref={bubbleRef}
         className={cn(
           "relative max-w-full transition",
           message.contentType === "sticker"
@@ -966,13 +1275,22 @@ export function MessageBubble({
             : cn("bubble", isOwn ? "out" : "in", reactionEntries.length > 0 && "pb-[13px]")
         )}
       >
+        {activeReactionFx && (
+          <LiveBubbleReactionCanvas
+            key={activeReactionFx.key}
+            reactionStyle={reactionStyle}
+            emoji={activeReactionFx.emoji}
+            isOwn={isOwn}
+            onDone={() => setActiveReactionFx(null)}
+          />
+        )}
         {/* Opens the actions sheet (the phone's long-press) on touch screens and on hover */}
         {!message.isDeleted && !selectionMode && (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setMenuOpen(true);
+              openActionsMenu();
             }}
             className="absolute right-1.5 top-1.5 z-10 hidden h-6 w-6 items-center justify-center rounded-full bg-[var(--bg-secondary)]/85 text-[var(--text-primary)] opacity-75 shadow backdrop-blur group-hover:flex"
           >
@@ -1058,8 +1376,14 @@ export function MessageBubble({
               <button
                 key={emoji}
                 type="button"
-                onClick={() => onReact(message, emoji)}
-                className="inline-flex items-center gap-1 rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] px-2 py-0.5 text-[12px] text-[var(--text-primary)] shadow-[var(--shadow-card)] hover:bg-[var(--chatlist-active)]"
+                onClick={() => {
+                  triggerReactionFx(emoji);
+                  onReact(message, emoji);
+                }}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] px-2 py-0.5 text-[12px] text-[var(--text-primary)] shadow-[var(--shadow-card)] hover:bg-[var(--chatlist-active)]",
+                  `indoo-rx-${resolveReactionStyle(reactionStyle, emoji)}`
+                )}
               >
                 <span>{emoji}</span>
                 {users.length > 1 && <span className="text-[11px] text-[var(--text-secondary)]">{users.length}</span>}
@@ -1067,7 +1391,10 @@ export function MessageBubble({
             ))}
             <button
               type="button"
-              onClick={() => onReact(message, "👍")}
+              onClick={() => {
+                triggerReactionFx("👍");
+                onReact(message, "👍");
+              }}
               className="hidden items-center rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] p-1 text-[var(--text-tertiary)] group-hover:inline-flex"
             >
               <SmilePlus className="h-3 w-3" />
@@ -1093,7 +1420,33 @@ export function MessageBubble({
         </button>
       )}
       {!message.isDeleted && !isOwn && !selectionMode && (
-        <HoverReact onReact={(emoji) => onReact(message, emoji)} onMore={() => setMenuOpen(true)} label={t("chat_react")} />
+        <HoverReact
+          onReact={(emoji) => {
+            triggerReactionFx(emoji);
+            onReact(message, emoji);
+          }}
+          onMore={() => openActionsMenu()}
+          label={t("chat_react")}
+        />
+      )}
+      {onceViewerOpen && (
+        <OnceViewerModal
+          message={message}
+          onClose={() => {
+            setOnceViewerOpen(false);
+            if (!message.meta?.viewOnceOpened) {
+              void indooDb.messages
+                .update(message.id, { meta: { ...(message.meta ?? { kind: message.contentType }), viewOnceOpened: true } })
+                .catch(() => undefined);
+              if (!isDevLocalSession()) {
+                void apiRequest(
+                  `/chats/${encodeURIComponent(message.conversationId)}/messages/${encodeURIComponent(message.id)}/view-once`,
+                  { method: "POST", body: {} }
+                ).catch(() => undefined);
+              }
+            }
+          }}
+        />
       )}
       {menuOpen && (
         <MessageActionsSheet
@@ -1101,22 +1454,107 @@ export function MessageBubble({
           onClose={() => setMenuOpen(false)}
           message={message}
           isOwn={isOwn}
+          anchorPoint={menuAnchor.point}
+          anchorRect={menuAnchor.rect}
           translatedText={translatedPreview}
           isExpanded={showOriginalExpanded}
           canTranslate={!isOwn && message.contentType === "text" && Boolean(message.decodedText.trim())}
           onReply={() => onReply(message)}
+          onEdit={
+            isOwn && !message.isDeleted && message.contentType === "text"
+              ? () => useChatStore.getState().setEditingMessage(message)
+              : undefined
+          }
           onStar={() => onStar(message)}
+          onPin={onPin ? () => onPin(message) : undefined}
           onInfo={isOwn ? () => onMessageInfo(message) : undefined}
           onForward={() => onStartSelectMode?.(message, "forward")}
           onReport={() => onReport(message)}
           onTranslate={() => void handleTranslateTo(preferredTranslateLang, true)}
           onSeeOriginal={() => setShowOriginalExpanded((v) => !v)}
           onTranslateAgain={() => void executeCloudTranslate(translatedLang || preferredTranslateLang, true)}
-          onDelete={() => onStartSelectMode?.(message, "delete")}
-          onToggleReaction={(emoji) => onReact(message, emoji)}
+          onDelete={() => (onDelete ? onDelete(message) : onStartSelectMode?.(message, "delete"))}
+          onToggleReaction={(emoji) => {
+            triggerReactionFx(emoji);
+            onReact(message, emoji);
+          }}
         />
       )}
     </div>
+  );
+}
+
+/** Plays Flutter's 60fps Canvas ReactionFx directly around a live message bubble. */
+function LiveBubbleReactionCanvas({
+  reactionStyle,
+  emoji,
+  isOwn,
+  onDone,
+}: {
+  reactionStyle: ReactionStyle;
+  emoji: string;
+  isOwn: boolean;
+  onDone: () => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const parent = canvas?.parentElement;
+    if (!canvas || !parent) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const padX = 56;
+    const padTop = 86;
+    const padBot = 44;
+    const resolved = resolveReactionStyle(reactionStyle, emoji);
+    const dur = rxDurationMs(resolved);
+    const start = performance.now();
+    let raf = 0;
+
+    const step = (now: number) => {
+      const bw = Math.max(80, parent.offsetWidth);
+      const bh = Math.max(36, parent.offsetHeight);
+      const w = bw + padX * 2;
+      const h = bh + padTop + padBot;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const t = Math.min(1, (now - start) / dur);
+      const dir = isOwn ? -1 : 1;
+      renderReactionFrame(ctx, t, {
+        style: resolved,
+        emoji,
+        bubble: { x: padX, y: padTop, w: bw, h: bh },
+        bead: { x: isOwn ? padX + bw - 24 : padX + 24, y: padTop + bh + 12 },
+        origin: { x: isOwn ? padX + 16 : padX + bw - 16, y: padTop + bh - 8 },
+        dir,
+        drawBubbleBox: false,
+      });
+
+      if (t >= 1) {
+        onDone();
+        return;
+      }
+      raf = window.requestAnimationFrame(step);
+    };
+
+    raf = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(raf);
+  }, [reactionStyle, emoji, isOwn, onDone]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute -left-[56px] -right-[56px] -top-[86px] -bottom-[44px] z-30"
+    />
   );
 }
 

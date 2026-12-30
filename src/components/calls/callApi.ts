@@ -5,11 +5,12 @@
  * phone's features/calls/data/call_api.dart. Media/signalling stays on the
  * web's existing callService + CallModal plumbing.
  */
-import { ApiError, apiRequest } from "@/services/apiClient";
+import { ApiError, apiRequest, isDevLocalSession } from "@/services/apiClient";
 import { callService } from "@/services/callService";
 import { useChatStore } from "@/store/useChatStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { translate } from "@/lib/i18n";
+import { generateUuid } from "@/lib/utils";
 
 export type CallMediaType = "audio" | "video";
 
@@ -83,17 +84,62 @@ function parseLegacy(j: Raw, selfId: string | undefined): CallInfo {
   };
 }
 
-export async function fetchCallHistory(limit = 30): Promise<CallInfo[]> {
+const DEV_CALL_HISTORY_KEY = "indoochat-dev-calls-v1";
+
+function readDevCallHistory(): CallInfo[] {
+  if (typeof window === "undefined") return [];
   try {
-    const res = await apiRequest<{ items?: Raw[] }>(`/calls/history?limit=${limit}`, { method: "GET" });
-    return (res?.items ?? []).map(parseCallInfo);
+    const raw = window.localStorage.getItem(DEV_CALL_HISTORY_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw) as CallInfo[];
+    return Array.isArray(arr) ? arr : [];
   } catch {
-    const selfId = useAuthStore.getState().user?.userId;
-    const items = await apiRequest<{ items?: Raw[] }>("/api/v1/calls/history?limit=20", { method: "GET" })
-      .then((r) => r?.items ?? [])
-      .catch(() => [] as Raw[]);
-    return items.map((j) => parseLegacy(j, selfId));
+    return [];
   }
+}
+
+export function recordDevCallHistory(entry: CallInfo) {
+  if (typeof window === "undefined") return;
+  try {
+    const prev = readDevCallHistory().filter((c) => c.id !== entry.id);
+    const next = [entry, ...prev].slice(0, 60);
+    window.localStorage.setItem(DEV_CALL_HISTORY_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent("indoo:calls-updated"));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+let callHistoryCache: { limit: number; items: CallInfo[]; at: number } | null = null;
+let callHistoryInFlight: Promise<CallInfo[]> | null = null;
+
+export async function fetchCallHistory(limit = 30): Promise<CallInfo[]> {
+  if (isDevLocalSession()) return readDevCallHistory().slice(0, limit);
+  if (callHistoryCache && callHistoryCache.limit >= limit && Date.now() - callHistoryCache.at < 20_000) {
+    return callHistoryCache.items.slice(0, limit);
+  }
+  if (callHistoryInFlight) return callHistoryInFlight;
+
+  callHistoryInFlight = (async () => {
+    try {
+      const res = await apiRequest<{ items?: Raw[] }>(`/calls/history?limit=${limit}`, { method: "GET" });
+      const items = (res?.items ?? []).map(parseCallInfo);
+      callHistoryCache = { limit, items, at: Date.now() };
+      return items;
+    } catch {
+      const selfId = useAuthStore.getState().user?.userId;
+      const items = await apiRequest<{ items?: Raw[] }>("/api/v1/calls/history?limit=20", { method: "GET" })
+        .then((r) => r?.items ?? [])
+        .catch(() => [] as Raw[]);
+      const parsed = items.map((j) => parseLegacy(j, selfId));
+      callHistoryCache = { limit, items: parsed, at: Date.now() };
+      return parsed;
+    }
+  })().finally(() => {
+    callHistoryInFlight = null;
+  });
+
+  return callHistoryInFlight;
 }
 
 /** mm:ss, or h:mm:ss past an hour (phone: formatCallDuration). */
@@ -180,6 +226,19 @@ export async function startOneToOneCall(peer: CallPeer, type: CallMediaType) {
   const callType = type === "video" ? "VIDEO" : "VOICE";
   if (useChatStore.getState().activeCall) return;
   setCallMinimized(false);
+  if (isDevLocalSession()) {
+    setActiveCall({
+      callId: `dev-call-${generateUuid()}`,
+      peerId: peer.userId,
+      peerName: peer.name,
+      peerAvatarUrl: peer.avatarUrl,
+      callType,
+      direction: "outgoing",
+      status: "ringing",
+      transport: "mesh",
+    });
+    return;
+  }
   try {
     const res = await apiRequest<{
       call?: Raw;
@@ -248,4 +307,178 @@ export const phoneCallApi = {
     ),
   end: (callId: string, failed = false) =>
     apiRequest(`/calls/${encodeURIComponent(callId)}/end`, { method: "POST", body: failed ? { reason: "failed" } : {} }),
+  get: (callId: string) =>
+    apiRequest<Raw>(`/calls/${encodeURIComponent(callId)}`, { method: "GET" }),
 };
+
+const ACTIVE_CALL_STORAGE_KEY = "indoochat-active-call";
+const CALL_PREFS_STORAGE_KEY = "indoochat-call-prefs";
+const MAX_RESTORE_AGE_MS = 4 * 60 * 60 * 1000;
+
+export interface CallMediaPrefs {
+  callId: string;
+  micOn: boolean;
+  cameraOn: boolean;
+  speakerOn: boolean;
+  quality: "auto" | "hd" | "fullHd";
+}
+
+export function saveCallMediaPrefs(prefs: CallMediaPrefs) {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(CALL_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {}
+}
+
+export function loadCallMediaPrefs(callId: string): CallMediaPrefs | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(CALL_PREFS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CallMediaPrefs;
+    return parsed && parsed.callId === callId ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+let restorePromise: Promise<void> | null = null;
+
+/**
+ * Restores an ongoing 1:1 call after a browser tab refresh instead of cutting
+ * the call. Validates server status and mints a fresh LiveKit token on real sessions.
+ */
+export async function restoreActiveCallIfAny(): Promise<void> {
+  if (typeof window === "undefined") return;
+  if (useChatStore.getState().activeCall) return;
+  if (restorePromise) return restorePromise;
+
+  restorePromise = (async () => {
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(ACTIVE_CALL_STORAGE_KEY);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+
+    let saved: {
+      callId?: string;
+      peerId?: string;
+      peerName?: string;
+      peerAvatarUrl?: string | null;
+      callType?: "VOICE" | "VIDEO";
+      direction?: "outgoing" | "incoming";
+      status?: "ringing" | "connecting" | "active" | "ended";
+      authToken?: string;
+      startedAt?: number;
+      transport?: "mesh" | "livekit";
+      livekitUrl?: string;
+      cameraOn?: boolean;
+      minimized?: boolean;
+      savedAt?: number;
+    };
+    try {
+      saved = JSON.parse(raw);
+    } catch {
+      try { sessionStorage.removeItem(ACTIVE_CALL_STORAGE_KEY); } catch {}
+      return;
+    }
+
+    if (!saved?.callId || !saved.peerId || saved.status === "ended") {
+      try { sessionStorage.removeItem(ACTIVE_CALL_STORAGE_KEY); } catch {}
+      return;
+    }
+    if (saved.savedAt && Date.now() - saved.savedAt > MAX_RESTORE_AGE_MS) {
+      try { sessionStorage.removeItem(ACTIVE_CALL_STORAGE_KEY); } catch {}
+      return;
+    }
+
+    const { setActiveCall, setCallMinimized } = useChatStore.getState();
+
+    if (isDevLocalSession() || saved.callId.startsWith("dev-call-")) {
+      setCallMinimized(Boolean(saved.minimized));
+      setActiveCall({
+        callId: saved.callId,
+        peerId: saved.peerId,
+        peerName: saved.peerName || "IndooChat",
+        peerAvatarUrl: saved.peerAvatarUrl,
+        callType: saved.callType === "VIDEO" ? "VIDEO" : "VOICE",
+        direction: saved.direction === "incoming" ? "incoming" : "outgoing",
+        status: saved.status === "active" ? "active" : "ringing",
+        authToken: saved.authToken,
+        startedAt: saved.startedAt,
+        transport: saved.transport || "mesh",
+        livekitUrl: saved.livekitUrl,
+        cameraOn: saved.cameraOn,
+      });
+      return;
+    }
+
+    let serverStatus: string | null = null;
+    try {
+      const remote = await phoneCallApi.get(saved.callId);
+      serverStatus = typeof remote?.status === "string" ? remote.status.toUpperCase() : null;
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 404 || e.status === 410)) {
+        try { sessionStorage.removeItem(ACTIVE_CALL_STORAGE_KEY); } catch {}
+        return;
+      }
+      // Network/transient failure on startup: restore optimistically so call isn't lost.
+    }
+
+    if (serverStatus && ["ENDED", "REJECTED", "DECLINED", "MISSED", "CANCELLED", "FAILED", "BUSY", "NO_ANSWER"].includes(serverStatus)) {
+      try {
+        sessionStorage.removeItem(ACTIVE_CALL_STORAGE_KEY);
+        sessionStorage.removeItem(CALL_PREFS_STORAGE_KEY);
+      } catch {}
+      return;
+    }
+
+    const mappedStatus: "ringing" | "active" =
+      serverStatus === "ACCEPTED" || serverStatus === "ACTIVE" || saved.status === "active"
+        ? "active"
+        : "ringing";
+
+    let freshToken = saved.authToken;
+    let freshLkUrl = saved.livekitUrl;
+    let resolvedTransport = saved.transport;
+
+    if (mappedStatus === "active" && saved.transport !== "mesh") {
+      try {
+        const join = await phoneCallApi.token(saved.callId);
+        if (isMeshJoin(join)) {
+          resolvedTransport = "mesh";
+          freshLkUrl = undefined;
+        } else {
+          if (join?.token) freshToken = join.token;
+          const url = livekitUrlOf(join);
+          if (url) freshLkUrl = url;
+          resolvedTransport = "livekit";
+        }
+      } catch {
+        // Fall back to saved token/url
+      }
+    }
+
+    setCallMinimized(Boolean(saved.minimized));
+    setActiveCall({
+      callId: saved.callId,
+      peerId: saved.peerId,
+      peerName: saved.peerName || "IndooChat",
+      peerAvatarUrl: saved.peerAvatarUrl,
+      callType: saved.callType === "VIDEO" ? "VIDEO" : "VOICE",
+      direction: saved.direction === "incoming" ? "incoming" : "outgoing",
+      status: mappedStatus,
+      authToken: freshToken,
+      startedAt: saved.startedAt ?? (mappedStatus === "active" ? Date.now() : undefined),
+      transport: resolvedTransport,
+      livekitUrl: freshLkUrl,
+      cameraOn: saved.cameraOn,
+    });
+  })().finally(() => {
+    restorePromise = null;
+  });
+
+  return restorePromise;
+}

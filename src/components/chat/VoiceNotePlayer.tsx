@@ -150,7 +150,7 @@ export function VoiceNotePlayer({ src, durationSecs = 0, isOwn = false, color, o
   };
 
   return (
-    <div className="flex w-full min-w-[220px] items-center" style={{ color: accent }}>
+    <div className="flex w-full min-w-0 sm:min-w-[220px] items-center" style={{ color: accent }}>
       {src && <audio ref={audioRef} src={src} preload="metadata" />}
       <button
         type="button"

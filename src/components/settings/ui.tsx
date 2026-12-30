@@ -19,6 +19,13 @@ export type SubScreen =
   | "storage"
   | "backup"
   | "subscription"
+  | "help-center"
+  | "faq"
+  | "delete-account"
+  | "privacy-lastSeen"
+  | "privacy-photo"
+  | "privacy-about"
+  | "privacy-status"
   | "link-scan";
 
 interface SettingsNav {
@@ -285,21 +292,25 @@ export function Sheet({
   title,
   children,
   className,
+  centered = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   className?: string;
+  centered?: boolean;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/50" />
+        <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px]" />
         <Dialog.Content
           aria-describedby={undefined}
           className={cn(
-            "fixed bottom-0 left-1/2 z-[61] flex max-h-[85dvh] w-full max-w-[640px] -translate-x-1/2 flex-col overflow-hidden rounded-t-[28px] bg-[var(--bg-primary)] pb-[env(safe-area-inset-bottom)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none",
+            centered
+              ? "fixed left-1/2 top-1/2 z-[61] flex max-h-[85dvh] w-[calc(100%-24px)] max-w-[500px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none"
+              : "fixed bottom-0 left-1/2 z-[61] flex max-h-[85dvh] w-full max-w-[640px] -translate-x-1/2 flex-col overflow-hidden rounded-t-[28px] bg-[var(--bg-primary)] pb-[env(safe-area-inset-bottom)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none",
             className
           )}
         >

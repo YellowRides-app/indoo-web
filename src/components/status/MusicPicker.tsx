@@ -6,6 +6,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, Pause, Play } from "lucide-react";
 import { Music, MusicLibrary2, SearchNormal } from "iconsax-react";
 import { useT } from "@/lib/i18n";
+import { isDevLocalSession } from "@/services/apiClient";
 import { cn } from "@/lib/utils";
 import {
   MAX_PHOTO_MUSIC_MS,
@@ -50,6 +51,7 @@ export function MusicPicker({
       .then((r) => {
         setCatalogEnabled(r.enabled);
         setCatalogSource(r.source);
+        if (r.tracks.length > 0) setResults(r.tracks);
       })
       .catch(() => setCatalogEnabled(false));
   }, []);
@@ -58,7 +60,7 @@ export function MusicPicker({
     if (!catalogEnabled) return;
     const q = query.trim();
     const id = window.setTimeout(async () => {
-      if (!q) {
+      if (!q && !isDevLocalSession()) {
         setResults([]);
         return;
       }
@@ -72,7 +74,7 @@ export function MusicPicker({
       } finally {
         setSearching(false);
       }
-    }, 350);
+    }, q ? 250 : 0);
     return () => window.clearTimeout(id);
   }, [query, catalogEnabled]);
 
@@ -92,7 +94,7 @@ export function MusicPicker({
             />
           ) : (
             <>
-              <header className="flex h-[56px] shrink-0 items-center gap-2 px-2">
+              <header className="flex h-[56px] shrink-0 items-center gap-2 px-2 pr-14">
                 <button
                   type="button"
                   onClick={onClose}
@@ -224,16 +226,18 @@ function TrimStep({
   const range = useRef({ start: 0, clip: maxClipMs });
   range.current = { start: startMs, clip: clipMs };
 
-  const src = useMemo(
-    () => (music.file ? URL.createObjectURL(music.file) : music.remoteUrl ?? ""),
-    [music.file, music.remoteUrl]
-  );
-  useEffect(
-    () => () => {
-      if (music.file) URL.revokeObjectURL(src);
-    },
-    [src, music.file]
-  );
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    if (!music.file) {
+      setSrc(music.remoteUrl ?? "");
+      return;
+    }
+    const obj = URL.createObjectURL(music.file);
+    setSrc(obj);
+    return () => {
+      URL.revokeObjectURL(obj);
+    };
+  }, [music.file, music.remoteUrl]);
 
   const play = (from = range.current.start) => {
     const a = audioRef.current;
@@ -245,6 +249,7 @@ function TrimStep({
   };
 
   useEffect(() => {
+    if (!src) return;
     const a = new Audio(src);
     audioRef.current = a;
     a.addEventListener("loadedmetadata", () => {
@@ -292,7 +297,7 @@ function TrimStep({
 
   return (
     <>
-      <header className="flex h-[56px] shrink-0 items-center gap-2 px-2">
+      <header className="flex h-[56px] shrink-0 items-center gap-2 px-2 pr-14">
         <button
           type="button"
           onClick={() => {
@@ -377,9 +382,10 @@ function TrimStep({
                 </button>
               ))}
             </div>
-            <div className="mt-6 flex justify-center">
+            <div className="mt-6 flex items-center justify-center gap-4">
               <button
                 type="button"
+                aria-label={playing ? "Pause preview" : "Play preview"}
                 onClick={() => {
                   if (playing) {
                     audioRef.current?.pause();
@@ -389,6 +395,14 @@ function TrimStep({
                 className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)]"
               >
                 {playing ? <Pause className="h-7 w-7" /> : <Play className="h-7 w-7" />}
+              </button>
+              <button
+                type="button"
+                disabled={!ready}
+                onClick={done}
+                className="rounded-full bg-[var(--primary)] px-6 py-3 text-[15px] font-semibold text-white shadow-md hover:opacity-95 disabled:opacity-40"
+              >
+                {t("status_music_done")}
               </button>
             </div>
           </div>

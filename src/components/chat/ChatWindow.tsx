@@ -10,22 +10,22 @@ import {
   ArrowLeft,
   BellOff,
   CheckSquare,
-  FileDown,
   Heart,
   Images,
-  ListPlus,
   Palette,
-  Timer,
   ChevronDown,
   ChevronUp,
   Copy,
+  Eraser,
+  Languages,
   Lock,
   MoreVertical,
   Phone,
+  Pin,
   Search as SearchIcon,
-  ShieldCheck,
-  RefreshCw,
   Star,
+  Unlock,
+  UserPlus,
   Video,
   X,
 } from "lucide-react";
@@ -45,21 +45,29 @@ import { MessageBubble } from "@/components/chat/MessageBubble";
 import { PresenceSubtitle } from "@/components/chat/PresenceSubtitle";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { useAnimationPrefs } from "@/components/settings/animationPrefs";
+import { SceneWallpaperCanvas, type WallpaperSceneId } from "@/components/settings/SceneWallpaper";
+import {
+  formatPhoneDisplay,
+  getAutoSaveToDevicePref,
+  persistSavedContact,
+  saveContactEverywhere,
+  saveToDeviceContactsFile,
+  setAutoSaveToDevicePref,
+} from "@/services/deviceContacts";
+import { useThemeStore } from "@/store/useThemeStore";
 import { MessageComposer } from "@/components/chat/MessageComposer";
 import { ForwardModal } from "@/components/chat/ForwardModal";
 import { MediaViewer, buildViewerItems } from "@/components/chat/MediaViewer";
 import { LiveLocationViewerModal } from "@/components/chat/LocationModal";
 import { ChatInfoDrawer } from "@/components/chat/ChatInfoDrawer";
 import { MessageInfoModal } from "@/components/chat/MessageInfoModal";
+import { TranslationHubSheet } from "@/components/chat/TranslationHubSheet";
 import { ReportModal, type ReportTarget } from "@/components/chat/ReportModal";
-import { SafetyNumberDialog } from "@/components/chat/info/SafetyNumberDialog";
 import {
-  AddToListSheet,
   ChatLockDialog,
   ClearChatDialog,
-  DisappearingSheet,
   MuteSheet,
-  exportChat,
   toggleFavourite,
 } from "@/components/chat/info/infoActions";
 import type { InfoRoute } from "@/components/chat/info/routes";
@@ -83,7 +91,7 @@ function formatChatDateLabel(ts: number, today: string, yesterday: string): stri
 }
 
 const appBarIconBtn =
-  "indoo-pressable flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--appbar-icons)] hover:bg-[var(--chatlist-active)]";
+  "indoo-pressable flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full text-[var(--appbar-icons)] hover:bg-[var(--chatlist-active)]";
 const menuItem =
   "flex cursor-pointer items-center gap-2 rounded-[10px] px-3 py-2.5 outline-none hover:bg-[var(--chatlist-active)] data-[highlighted]:bg-[var(--chatlist-active)]";
 
@@ -103,12 +111,21 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   const clearSelectedMessages = useChatStore((s) => s.clearSelectedMessages);
   const lockedChatIds = useChatStore((s) => s.lockedChatIds);
   const chatLockPasscode = useChatStore((s) => s.chatLockPasscode);
+  const lockedInboxUnlocked = useChatStore((s) => s.lockedInboxUnlocked);
+  const setLockedInboxUnlocked = useChatStore((s) => s.setLockedInboxUnlocked);
   const showToast = useChatStore((s) => s.showToast);
   const { theme: wallpaper, hasOwn: hasOwnWallpaper } = useChatWallpaper(chatId);
+  const animatedWallpapers = useAnimationPrefs((s) => s.animatedWallpapers);
+  const chatOpenStyle = useAnimationPrefs((s) => s.chatOpenStyle);
+  const reactionStyle = useAnimationPrefs((s) => s.reactionStyle);
+  const reactionSound = useAnimationPrefs((s) => s.reactionSound);
+  const hydrateAnimationPrefs = useAnimationPrefs((s) => s.hydrate);
+  const isDarkTheme = useThemeStore((s) => s.theme === "dark");
 
   useEffect(() => {
     hydrateTranslationPrefs();
-  }, [hydrateTranslationPrefs]);
+    hydrateAnimationPrefs();
+  }, [hydrateTranslationPrefs, hydrateAnimationPrefs]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [inChatQuery, setInChatQuery] = useState("");
@@ -119,15 +136,20 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   const [infoMessage, setInfoMessage] = useState<LocalMessage | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
-  const [safetyOpen, setSafetyOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   /** message_selection_controller.dart selectionModeProvider (can be on with 0 ticked). */
   const [selectionMode, setSelectionMode] = useState(false);
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<LocalMessage[] | null>(null);
   const [forwardMessages, setForwardMessages] = useState<LocalMessage[] | null>(null);
+  const [translationHubOpen, setTranslationHubOpen] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [dropActive, setDropActive] = useState(false);
-  const [menuSheet, setMenuSheet] = useState<"mute" | "disappear" | "lock" | "list" | null>(null);
+  const [menuSheet, setMenuSheet] = useState<"mute" | "lock" | null>(null);
+  const [saveContactOpen, setSaveContactOpen] = useState(false);
+  const [saveContactName, setSaveContactName] = useState("");
+  const [saveContactPhone, setSaveContactPhone] = useState("");
+  const [saveContactToDevice, setSaveContactToDevice] = useState(() => getAutoSaveToDevicePref());
+  const [savingContact, setSavingContact] = useState(false);
   const [infoRoute, setInfoRoute] = useState<InfoRoute | null>(null);
   const openInfoAt = (r: InfoRoute) => {
     setInfoRoute(r);
@@ -149,6 +171,13 @@ export function ChatWindow({ chatId }: { chatId: string }) {
     setInChatQuery("");
     setPinInput("");
   }, [chatId, clearSelectedMessages]);
+
+  useEffect(() => {
+    if (lockedChatIds.includes(chatId) && !lockedInboxUnlocked) {
+      setUnlockedThisView(false);
+      setActiveChatId(null);
+    }
+  }, [chatId, lockedChatIds, lockedInboxUnlocked, setActiveChatId]);
 
   const chat = useLiveQuery(() => indooDb.chats.get(chatId), [chatId]);
 
@@ -183,6 +212,23 @@ export function ChatWindow({ chatId }: { chatId: string }) {
     if (callLines.length === 0) return readable;
     return [...readable, ...callLines].sort((a, b) => a.createdAt - b.createdAt);
   }, [allMessages, callLines]);
+
+  const pinnedMessage = useMemo(() => {
+    let best: LocalMessage | null = null;
+    for (const m of allMessages ?? []) {
+      if (!m.isDeleted && m.meta?.pinnedAt) {
+        if (!best || (m.meta.pinnedAt > (best.meta?.pinnedAt ?? 0))) best = m;
+      }
+    }
+    return best;
+  }, [allMessages]);
+
+  const handlePin = async (m: LocalMessage) => {
+    const nextPinned = m.meta?.pinnedAt ? null : Date.now();
+    const nextMeta = { ...(m.meta ?? { kind: m.contentType }), pinnedAt: nextPinned };
+    await indooDb.messages.update(m.id, { meta: nextMeta });
+    useChatStore.getState().showToast(nextPinned ? t("chat_action_pin") : t("chat_action_unpin"));
+  };
 
   /** _performInChatSearch: text, contact name or phone; newest match first. */
   const searchMatches = useMemo(() => {
@@ -236,7 +282,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
 
   const scrollToMessage = (msgId: string) => {
     const idx = feedItems.findIndex((item) => item.type === "msg" && item.message.id === msgId);
-    if (idx >= 0) rowVirtualizer.scrollToIndex(idx, { align: "center" });
+    if (idx >= 0) rowVirtualizer.scrollToIndex(idx, { align: "center", behavior: "smooth" });
   };
 
   /** _maybeJump: scroll to the message and flash it for 1.8 s. */
@@ -318,11 +364,21 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   }, [allMessages, markVisibleUnreadAsRead]);
 
   const lastMsgId = visibleMessages[visibleMessages.length - 1]?.id;
+  const pendingJumpMessageId = useChatStore((s) => s.pendingJumpMessageId);
+  const setPendingJumpMessageId = useChatStore((s) => s.setPendingJumpMessageId);
+
   useEffect(() => {
-    if (feedItems.length > 0 && !inChatQuery) {
+    if (pendingJumpMessageId && feedItems.some((item) => item.type === "msg" && item.message.id === pendingJumpMessageId)) {
+      const id = pendingJumpMessageId;
+      setPendingJumpMessageId(null);
+      requestAnimationFrame(() => jumpAndFlash(id));
+      return;
+    }
+    if (feedItems.length > 0 && !inChatQuery && !pendingJumpMessageId) {
       rowVirtualizer.scrollToIndex(feedItems.length - 1, { align: "end" });
     }
-  }, [lastMsgId, feedItems.length, inChatQuery, rowVirtualizer]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastMsgId, feedItems.length, inChatQuery, pendingJumpMessageId]);
 
   // Esc leaves selection / search (the media viewer handles its own Esc first).
   useEffect(() => {
@@ -380,7 +436,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   }
 
   const isLockedChat = lockedChatIds.includes(chatId);
-  if (isLockedChat && !unlockedThisView) {
+  if (isLockedChat && !lockedInboxUnlocked && !unlockedThisView) {
     return (
       <div className="chat-canvas flex h-full w-full flex-col items-center justify-center p-6 text-center">
         <div className="w-full max-w-[340px] rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] p-6 shadow-[var(--shadow-modal)]">
@@ -388,7 +444,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
             <Lock className="h-6 w-6" />
           </div>
           <h3 className="text-[17px] font-semibold text-[var(--text-primary)]">
-            {t("web_chat_locked_title", { name: chat.title }, "{name} is locked")}
+            {t("chat_locked_chats_title", undefined, "Locked chats")}
           </h3>
           <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
             {t("web_chat_locked_body", undefined, "Enter your 4-digit passcode to unlock this chat.")}
@@ -399,10 +455,11 @@ export function ChatWindow({ chatId }: { chatId: string }) {
             maxLength={6}
             value={pinInput}
             onChange={(e) => {
-              const v = e.target.value;
+              const v = e.target.value.replace(/\D/g, "");
               setPinInput(v);
               if (v === (chatLockPasscode || "0000")) {
                 setUnlockedThisView(true);
+                setLockedInboxUnlocked(true);
                 setPinInput("");
               }
             }}
@@ -442,27 +499,24 @@ export function ChatWindow({ chatId }: { chatId: string }) {
     if (already) {
       await chatService.removeReaction(chatId, msg.id);
     } else {
-      soundService.play("reaction", 0.5);
+      soundService.playReaction(reactionStyle, reactionSound, emoji);
       await chatService.reactToMessage(chatId, msg.id, emoji);
     }
   };
 
-  const refreshEncryption = () => {
-    try {
-      wsClient.send({ type: "sender_key_request", conversationId: chatId });
-      showToast(t("chat_encryption_session_refreshed"));
-    } catch (e) {
-      showToast(t("chat_failed_to_refresh_session_e", { e: String(e) }));
+  const deleteSelected = async (deleteFor: "me" | "everyone" = "me") => {
+    const targets = deleteTargets ?? selectedMessages;
+    setDeleteTargets(null);
+    for (const m of targets) {
+      await chatService.deleteMessage(chatId, m.id, deleteFor);
     }
+    if (selectionMode) exitSelection();
   };
-
-  const deleteSelected = async () => {
-    setDeleteConfirmOpen(false);
-    for (const m of selectedMessages) {
-      await chatService.deleteMessage(chatId, m.id, "me");
-    }
-    exitSelection();
-  };
+  const deleteCount = deleteTargets?.length ?? 0;
+  // "Delete for everyone" only for my own, not-yet-deleted messages (like the phone).
+  const canDeleteForEveryone =
+    deleteCount > 0 &&
+    (deleteTargets ?? []).every((m) => (m.senderId === user?.userId || m.senderId === "me") && !m.isDeleted && m.status >= 0);
 
   const lastMessage = visibleMessages[visibleMessages.length - 1];
   const lastIncomingMessage =
@@ -489,14 +543,18 @@ export function ChatWindow({ chatId }: { chatId: string }) {
 
   return (
     <div
-      className="flex h-full w-full flex-col bg-[var(--bg-secondary)]"
+      key={chatOpenStyle === "normal" ? chatId : "steady"}
+      className={cn(
+        "flex h-full w-full flex-col bg-[var(--bg-secondary)]",
+        chatOpenStyle === "normal" && "indoo-chat-slide"
+      )}
       style={ownBubble ? ({ "--bubble-out-bg": ownBubble, "--bubble-out-text": "#FFFFFF" } as React.CSSProperties) : undefined}
     >
       {/* App bar: selection / search / normal (chat_screen.dart) */}
-      <header className="flex h-[56px] shrink-0 items-center gap-1 border-b border-[var(--appbar-border)] bg-[color-mix(in_srgb,var(--appbar-bg)_95%,transparent)] px-1 backdrop-blur-md">
+      <header className="flex h-[56px] shrink-0 items-center gap-0.5 sm:gap-1 border-b border-[var(--appbar-border)] bg-[color-mix(in_srgb,var(--appbar-bg)_95%,transparent)] px-1 backdrop-blur-md">
         {selectionMode ? (
           <>
-            <button type="button" onClick={exitSelection} className={appBarIconBtn}>
+            <button type="button" onClick={exitSelection} aria-label={t("common_close", undefined, "Close")} className={appBarIconBtn}>
               <X className="h-6 w-6" />
             </button>
             <h2 className="min-w-0 flex-1 truncate px-2 text-[17px] font-semibold text-[var(--appbar-text)]">
@@ -549,7 +607,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
               type="button"
               title={t("chat_action_delete")}
               disabled={!hasSelection}
-              onClick={() => setDeleteConfirmOpen(true)}
+              onClick={() => setDeleteTargets(selectedMessages)}
               className={appBarIconBtn}
             >
               <TrashIcon size={22} color={hasSelection ? "var(--error)" : "var(--text-tertiary)"} />
@@ -558,7 +616,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
           </>
         ) : searchOpen ? (
           <>
-            <button type="button" onClick={closeSearch} className={appBarIconBtn}>
+            <button type="button" onClick={closeSearch} aria-label={t("common_back", undefined, "Back")} className={appBarIconBtn}>
               <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
             </button>
             <input
@@ -601,7 +659,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
           </>
         ) : (
           <>
-            <button type="button" onClick={() => setActiveChatId(null)} className={appBarIconBtn}>
+            <button type="button" onClick={() => setActiveChatId(null)} aria-label={t("common_back", undefined, "Back")} className={appBarIconBtn}>
               <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
             </button>
             <button
@@ -627,7 +685,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
             )}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
-                <button type="button" className={appBarIconBtn}>
+                <button type="button" aria-label={t("web_menu", undefined, "Menu")} className={appBarIconBtn}>
                   <MoreVertical className="h-[22px] w-[22px]" />
                 </button>
               </DropdownMenu.Trigger>
@@ -654,39 +712,39 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                     <BellOff className="h-[18px] w-[18px]" />
                     {chat.isMuted ? t("mute_unmute") : t("chat_action_mute")}
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => setMenuSheet("disappear")} className={menuItem}>
-                    <Timer className="h-[18px] w-[18px]" />
-                    {t("disappear_title")}
+                  <DropdownMenu.Item onSelect={() => setTranslationHubOpen(true)} className={menuItem}>
+                    <Languages className="h-[18px] w-[18px]" />
+                    {t("translation_hub_title")}
                   </DropdownMenu.Item>
                   <DropdownMenu.Item onSelect={() => openInfoAt({ name: "theme" })} className={menuItem}>
                     <Palette className="h-[18px] w-[18px]" />
                     {t("group_chat_theme")}
                   </DropdownMenu.Item>
                   <DropdownMenu.Item onSelect={() => setMenuSheet("lock")} className={menuItem}>
-                    <Lock className="h-[18px] w-[18px]" />
-                    {t("chat_action_lock")}
+                    {isLockedChat ? <Unlock className="h-[18px] w-[18px]" /> : <Lock className="h-[18px] w-[18px]" />}
+                    {isLockedChat ? t("web_chat_action_unlock", undefined, "Unlock chat") : t("chat_action_lock")}
                   </DropdownMenu.Item>
                   <DropdownMenu.Item onSelect={() => void toggleFavourite(t, chat)} className={menuItem}>
                     <Heart className="h-[18px] w-[18px]" />
                     {chat.isFavourite ? t("fav_remove_row") : t("group_add_to_favourites")}
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => setMenuSheet("list")} className={menuItem}>
-                    <ListPlus className="h-[18px] w-[18px]" />
-                    {t("chat_action_add_to_list")}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => void exportChat(chat, t("common_you"))} className={menuItem}>
-                    <FileDown className="h-[18px] w-[18px]" />
-                    {t("chat_action_export")}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={refreshEncryption} className={menuItem}>
-                    <RefreshCw className="h-[18px] w-[18px]" />
-                    {t("chat_refresh_encryption")}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => setSafetyOpen(true)} className={menuItem}>
-                    <ShieldCheck className="h-[18px] w-[18px]" />
-                    {t("chat_verify_safety_number")}
-                  </DropdownMenu.Item>
+                  {chat.kind === "direct" && chat.peerUserId && (
+                    <DropdownMenu.Item
+                      onSelect={async () => {
+                        const existing = await indooDb.contacts.get(chat.peerUserId!);
+                        const fallbackPhone = existing?.phone || (/\d{7,}/.test(chat.title) ? chat.title : "");
+                        setSaveContactName(existing?.displayName || chat.title);
+                        setSaveContactPhone(fallbackPhone ? formatPhoneDisplay(fallbackPhone) : "");
+                        setSaveContactOpen(true);
+                      }}
+                      className={menuItem}
+                    >
+                      <UserPlus className="h-[18px] w-[18px]" />
+                      {t("contacts_save_contact", undefined, "Save contact")}
+                    </DropdownMenu.Item>
+                  )}
                   <DropdownMenu.Item onSelect={() => setClearOpen(true)} className={menuItem}>
+                    <Eraser className="h-[18px] w-[18px]" />
                     {t("chat_clear_chat")}
                   </DropdownMenu.Item>
                 </DropdownMenu.Content>
@@ -697,6 +755,26 @@ export function ChatWindow({ chatId }: { chatId: string }) {
         )}
       </header>
       {isGroup && <GroupCallJoinBar conversationId={chat.id} />}
+      {pinnedMessage && (
+        <div className="flex shrink-0 items-center gap-2.5 border-b border-[var(--appbar-border)] bg-[var(--bg-primary)] px-3 py-2 text-[13px]">
+          <Pin className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+          <button
+            type="button"
+            onClick={() => jumpAndFlash(pinnedMessage.id)}
+            className="min-w-0 flex-1 truncate text-start font-medium text-[var(--text-primary)] hover:underline"
+          >
+            {pinnedMessage.decodedText || pinnedMessage.meta?.mediaName || pinnedMessage.meta?.pollQuestion || t("chat_preview_message")}
+          </button>
+          <button
+            type="button"
+            aria-label={t("chat_action_unpin")}
+            onClick={() => void handlePin(pinnedMessage)}
+            className="rounded-full p-1 text-[var(--text-tertiary)] hover:bg-[var(--chatlist-active)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Message feed over the chat wallpaper (ChatWallpaperBackground) */}
       <div
@@ -725,17 +803,36 @@ export function ChatWindow({ chatId }: { chatId: string }) {
             </span>
           </div>
         )}
-        <div className={cn("absolute inset-0", !wallStyle && "chat-canvas")} style={wallStyle} />
+        {wallpaper.type === "scene" && wallpaper.value ? (
+          <SceneWallpaperCanvas
+            scene={wallpaper.value as WallpaperSceneId}
+            dark={isDarkTheme}
+            animated={animatedWallpapers}
+          />
+        ) : (
+          <div
+            className={cn(
+              "absolute inset-0",
+              !wallStyle && "chat-canvas",
+              animatedWallpapers && wallpaper.type === "gradient" && "indoo-wallpaper-animated"
+            )}
+            style={wallStyle}
+          />
+        )}
         {wallpaper.dimAmount > 0 && (
           <div className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: wallpaper.dimAmount }} />
         )}
         <div
+          key={chatOpenStyle === "steadyBar" ? `steady-${chatId}` : undefined}
           ref={parentRef}
           onScroll={(e) => {
             const el = e.currentTarget;
             setShowScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
           }}
-          className="absolute inset-0 overflow-y-auto pb-4 pt-4"
+          className={cn(
+            "absolute inset-0 overflow-y-auto pb-4 pt-4",
+            chatOpenStyle === "steadyBar" && "indoo-chat-steady-body"
+          )}
         >
           <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, width: "100%", position: "relative" }}>
             {rowVirtualizer.getVirtualItems().map((virtualRow) => {
@@ -797,10 +894,12 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                         setSelectionMode(true);
                         if (!selectedMessageIds.includes(m.id)) toggleSelectedMessage(m.id);
                       }}
+                      onDelete={(m) => setDeleteTargets([m])}
                       onJumpToReply={jumpAndFlash}
                       onReply={(m) => setReplyingTo(m)}
                       onReact={handleReact}
                       onStar={(m) => chatService.starMessage(chatId, m.id, !m.isStarred)}
+                      onPin={(m) => void handlePin(m)}
                       onMessageInfo={(m) => setInfoMessage(m)}
                       onReport={(m) =>
                         setReportTarget({
@@ -838,10 +937,13 @@ export function ChatWindow({ chatId }: { chatId: string }) {
         {showScrollBottom && (
           <button
             type="button"
+            aria-label={t("web_scroll_to_bottom", undefined, "Scroll to latest")}
             onClick={() => {
-              if (feedItems.length > 0) rowVirtualizer.scrollToIndex(feedItems.length - 1, { align: "end" });
+              if (feedItems.length > 0) {
+                rowVirtualizer.scrollToIndex(feedItems.length - 1, { align: "end", behavior: "smooth" });
+              }
             }}
-            className="absolute bottom-4 right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] transition hover:bg-[var(--chatlist-active)]"
+            className="indoo-reveal indoo-pressable absolute bottom-4 right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] hover:bg-[var(--chatlist-active)]"
           >
             <ArrowDown className="h-4 w-4" />
             {(chat.unreadCount ?? 0) > 0 && (
@@ -855,23 +957,23 @@ export function ChatWindow({ chatId }: { chatId: string }) {
 
       {/* Composer, or the selection bottom bar (_SelectionBottomBar) */}
       {selectionMode ? (
-        <div className="flex shrink-0 gap-3 border-t border-[var(--appbar-border)] bg-[color-mix(in_srgb,var(--appbar-bg)_95%,transparent)] px-4 py-3 backdrop-blur-md">
+        <div className="flex flex-wrap shrink-0 items-center justify-end gap-2 border-t border-[var(--appbar-border)] bg-[color-mix(in_srgb,var(--appbar-bg)_95%,transparent)] px-3 sm:px-4 py-2.5 backdrop-blur-md">
           <button
             type="button"
             disabled={!hasSelection}
             onClick={() => setForwardMessages(selectedMessages)}
-            className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-[var(--appbar-border)] text-[15px] font-medium text-[var(--primary)] disabled:opacity-40"
+            className="flex h-9 items-center justify-center gap-2 rounded-full border border-[var(--appbar-border)] px-4 text-[13.5px] font-medium text-[var(--primary)] transition hover:bg-[var(--chatlist-active)] disabled:opacity-40"
           >
-            <ForwardIcon size={20} color="currentColor" />
+            <ForwardIcon size={16} color="currentColor" />
             {t("chat_action_forward")}
           </button>
           <button
             type="button"
             disabled={!hasSelection}
-            onClick={() => setDeleteConfirmOpen(true)}
-            className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--error)] text-[15px] font-medium text-white disabled:bg-[color-mix(in_srgb,var(--error)_30%,transparent)]"
+            onClick={() => setDeleteTargets(selectedMessages)}
+            className="flex h-9 items-center justify-center gap-2 rounded-full bg-[var(--error)] px-4 text-[13.5px] font-medium text-white transition hover:opacity-90 disabled:bg-[color-mix(in_srgb,var(--error)_30%,transparent)]"
           >
-            <TrashIcon size={20} color="currentColor" />
+            <TrashIcon size={16} color="currentColor" />
             {t("chat_action_delete")}
           </button>
         </div>
@@ -907,32 +1009,137 @@ export function ChatWindow({ chatId }: { chatId: string }) {
       />
 
       {/* _deleteSelected confirm */}
-      <Dialog.Root open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+      <Dialog.Root open={deleteCount > 0} onOpenChange={(o) => !o && setDeleteTargets(null)}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[88vw] max-w-[340px] -translate-x-1/2 -translate-y-1/2 rounded-[24px] bg-[var(--bg-primary)] p-6 text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none">
-            <Dialog.Title className="text-[20px] font-semibold">{t("chat_delete_selected_title")}</Dialog.Title>
-            <Dialog.Description className="mt-3 text-[14px] text-[var(--text-secondary)]">
-              {t("chat_delete_selected_body", { count: selectedMessages.length })}
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[88vw] max-w-[300px] -translate-x-1/2 -translate-y-1/2 rounded-[20px] bg-[var(--bg-primary)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none">
+            <Dialog.Title className="text-[17px] font-semibold">
+              {deleteCount === 1
+                ? t("web_delete_message_title", undefined, "Delete message?")
+                : t("chat_delete_selected_title")}
+            </Dialog.Title>
+            <Dialog.Description className="mt-1.5 text-[13px] text-[var(--text-secondary)]">
+              {deleteCount === 1
+                ? t("web_delete_message_body", undefined, "This cannot be undone.")
+                : t("chat_delete_selected_body", { count: deleteCount })}
             </Dialog.Description>
-            <div className="mt-6 flex justify-end gap-2">
-              <button type="button" onClick={() => setDeleteConfirmOpen(false)} className="rounded-full px-3 py-2 text-[14px] font-medium text-[var(--primary)]">
-                {t("common_cancel")}
+            <div className="mt-4 flex flex-col gap-2">
+              {canDeleteForEveryone && (
+                <button
+                  type="button"
+                  onClick={() => void deleteSelected("everyone")}
+                  className="w-full rounded-[12px] border border-[color-mix(in_srgb,var(--error)_25%,transparent)] bg-[color-mix(in_srgb,var(--error)_8%,transparent)] px-4 py-2.5 text-center text-[14px] font-medium text-[var(--error)] transition hover:bg-[color-mix(in_srgb,var(--error)_15%,transparent)]"
+                >
+                  {t("groups_delete_for_everyone")}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void deleteSelected("me")}
+                className="w-full rounded-[12px] border border-[color-mix(in_srgb,var(--error)_25%,transparent)] bg-[color-mix(in_srgb,var(--error)_8%,transparent)] px-4 py-2.5 text-center text-[14px] font-medium text-[var(--error)] transition hover:bg-[color-mix(in_srgb,var(--error)_15%,transparent)]"
+              >
+                {t("web_message_action_delete_for_me", undefined, "Delete for me")}
               </button>
-              <button type="button" onClick={deleteSelected} className="rounded-full px-3 py-2 text-[14px] font-medium text-[var(--error)]">
-                {t("chat_action_delete")}
+              <button
+                type="button"
+                onClick={() => setDeleteTargets(null)}
+                className="w-full rounded-[12px] bg-[var(--bg-secondary)] px-4 py-2.5 text-center text-[14px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--chatlist-active)]"
+              >
+                {t("common_cancel")}
               </button>
             </div>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
 
-      <SafetyNumberDialog open={safetyOpen} onClose={() => setSafetyOpen(false)} userId={chat.peerUserId || chatId} userName={chat.title} />
       <ClearChatDialog chatId={chatId} open={clearOpen} onClose={() => setClearOpen(false)} />
       <MuteSheet chat={chat} open={menuSheet === "mute"} onClose={() => setMenuSheet(null)} />
-      <DisappearingSheet chat={chat} open={menuSheet === "disappear"} onClose={() => setMenuSheet(null)} />
       <ChatLockDialog chat={chat} open={menuSheet === "lock"} onClose={() => setMenuSheet(null)} />
-      <AddToListSheet chatId={chatId} open={menuSheet === "list"} onClose={() => setMenuSheet(null)} />
+
+      <Dialog.Root open={saveContactOpen} onOpenChange={setSaveContactOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px]" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[90vw] max-w-[400px] -translate-x-1/2 -translate-y-1/2 rounded-[22px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none">
+            <Dialog.Title className="text-[17px] font-bold">
+              {t("contacts_save_contact", undefined, "Save contact")}
+            </Dialog.Title>
+            <Dialog.Description className="mt-1 text-[12px] text-[var(--text-secondary)]">
+              {t("contacts_save_device_hint", undefined, "Syncs to IndooChat Web + App account and saves to your device Contacts (.vcf).")}
+            </Dialog.Description>
+            <div className="mt-4 space-y-3">
+              <input
+                type="text"
+                value={saveContactName}
+                onChange={(e) => setSaveContactName(e.target.value)}
+                placeholder={t("contacts_full_name")}
+                autoFocus
+                className="h-11 w-full rounded-[12px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-3.5 text-[14px] outline-none focus:border-2 focus:border-[var(--primary)]"
+              />
+              <input
+                type="tel"
+                value={saveContactPhone}
+                onChange={(e) => setSaveContactPhone(e.target.value)}
+                placeholder="+91 98765 43210"
+                className="h-11 w-full rounded-[12px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-3.5 text-[14px] outline-none focus:border-2 focus:border-[var(--primary)]"
+              />
+              <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  checked={saveContactToDevice}
+                  onChange={(e) => {
+                    setSaveContactToDevice(e.target.checked);
+                    setAutoSaveToDevicePref(e.target.checked);
+                  }}
+                  className="h-4 w-4 accent-[var(--primary)]"
+                />
+                <span>{t("contacts_save_device_toggle", undefined, "Also save to phone / device Contacts")}</span>
+              </label>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSaveContactOpen(false)}
+                className="rounded-[12px] bg-[var(--bg-secondary)] px-4 py-2 text-[13px] font-semibold"
+              >
+                {t("common_cancel")}
+              </button>
+              <button
+                type="button"
+                disabled={savingContact || !saveContactName.trim() || (!saveContactPhone.trim() && !chat.peerUserId)}
+                onClick={async () => {
+                  const name = saveContactName.trim();
+                  const phone = saveContactPhone.trim();
+                  if (!name) return;
+                  setSavingContact(true);
+                  try {
+                    if (phone.replace(/\D/g, "").length >= 7) {
+                      await saveContactEverywhere({ name, phone, saveToDevice: saveContactToDevice });
+                    } else if (chat.peerUserId) {
+                      await persistSavedContact({
+                        userId: chat.peerUserId,
+                        name,
+                        phone: "",
+                        avatarUrl: chat.avatarUrl,
+                        isRegistered: true,
+                      });
+                      if (saveContactToDevice && phone) saveToDeviceContactsFile(name, phone);
+                    }
+                    showToast(saveContactToDevice ? "Saved to IndooChat, App & Device Contacts (.vcf)" : "Saved to IndooChat & App Contacts");
+                    setSaveContactOpen(false);
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : "Could not save contact");
+                  } finally {
+                    setSavingContact(false);
+                  }
+                }}
+                className="rounded-[12px] bg-[var(--primary)] px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-50"
+              >
+                {t("contacts_save_contact")}
+              </button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <ChatInfoDrawer
         chat={chat}
@@ -948,6 +1155,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
       />
 
       <MessageInfoModal message={infoMessage} onClose={() => setInfoMessage(null)} />
+      <TranslationHubSheet open={translationHubOpen} onClose={() => setTranslationHubOpen(false)} />
       <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
 
       <LiveLocationViewerModal

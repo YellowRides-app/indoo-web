@@ -9,6 +9,7 @@ import { chatService } from "@/services/chatService";
 import { useChatStore } from "@/store/useChatStore";
 import { formatChatTimestamp } from "@/lib/utils";
 import { useT } from "@/lib/i18n";
+import { messageMatchesQuery } from "@/lib/searchMatch";
 
 export function GlobalSearchModal() {
   const t = useT();
@@ -16,6 +17,7 @@ export function GlobalSearchModal() {
   const setOpen = useChatStore((s) => s.setGlobalSearchModalOpen);
   const setActiveChatId = useChatStore((s) => s.setActiveChatId);
   const setActiveNavTab = useChatStore((s) => s.setActiveNavTab);
+  const lockedChatIds = useChatStore((s) => s.lockedChatIds);
 
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,23 +32,32 @@ export function GlobalSearchModal() {
         ? indooDb.messages
             .filter(
               (m) =>
-                !m.isDeleted && m.decodedText.toLowerCase().includes(query.trim().toLowerCase())
+                !lockedChatIds.includes(m.conversationId) &&
+                messageMatchesQuery(m, query)
             )
             .toArray()
         : Promise.resolve([] as LocalMessage[]),
-    [query],
+    [query, lockedChatIds],
     [] as LocalMessage[]
   );
   const chats = useLiveQuery(() => indooDb.chats.toArray(), [], []);
-  const chatMap = new Map((chats ?? []).map((c) => [c.id, c.title]));
+  const lockedPeerIds = new Set(
+    (chats ?? []).filter((c) => lockedChatIds.includes(c.id) && c.peerUserId).map((c) => c.peerUserId as string)
+  );
+  const visibleChats = (chats ?? []).filter((c) => !lockedChatIds.includes(c.id));
+  const chatMap = new Map(visibleChats.map((c) => [c.id, c.title]));
   const q = query.trim().toLowerCase();
-  const chatHits = q.length >= 1 ? (chats ?? []).filter((c) => c.title.toLowerCase().includes(q)).slice(0, 20) : [];
+  const chatHits = q.length >= 1 ? visibleChats.filter((c) => c.title.toLowerCase().includes(q)).slice(0, 20) : [];
   const chatHitIds = new Set(chatHits.map((c) => c.id));
-  const groupHits = remoteGroups.filter((g) => !chatHitIds.has(g.conversationId || g.id));
+  const groupHits = remoteGroups.filter(
+    (g) => !chatHitIds.has(g.conversationId || g.id) && !lockedChatIds.includes(g.conversationId || g.id)
+  );
+  const visibleRemoteUsers = remoteUsers.filter((u) => !lockedPeerIds.has(u.userId || u.id || ""));
 
   const openChat = (id: string) => {
-    setActiveChatId(id);
+    useChatStore.setState({ activeCommunityId: null, settingsPaneOpen: false, settingsDrawerOpen: false });
     setActiveNavTab("chats");
+    setActiveChatId(id);
     setOpen(false);
   };
 
@@ -139,12 +150,12 @@ export function GlobalSearchModal() {
               </div>
             )}
 
-            {remoteUsers.length > 0 && (
+            {visibleRemoteUsers.length > 0 && (
               <div className="space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">
                   {t("web_global_search_people", undefined, "People")}
                 </p>
-                {remoteUsers.map((u) => {
+                {visibleRemoteUsers.map((u) => {
                   const uid = u.userId || u.id || "";
                   return (
                     <button
@@ -153,9 +164,7 @@ export function GlobalSearchModal() {
                       onClick={async () => {
                         if (!uid) return;
                         const chat = await chatService.createDirectConversation(uid);
-                        setActiveChatId(chat.id);
-                        setActiveNavTab("chats");
-                        setOpen(false);
+                        openChat(chat.id);
                       }}
                       className="flex w-full items-center gap-2.5 rounded-[12px] bg-[var(--bg-primary)] px-3 py-2 text-left hover:bg-[var(--chatlist-active)]"
                     >
@@ -182,9 +191,8 @@ export function GlobalSearchModal() {
                     key={m.id}
                     type="button"
                     onClick={() => {
-                      setActiveChatId(m.conversationId);
-                      setActiveNavTab("chats");
-                      setOpen(false);
+                      useChatStore.getState().setPendingJumpMessageId(m.id);
+                      openChat(m.conversationId);
                     }}
                     className="flex w-full items-start gap-2.5 rounded-[12px] bg-[var(--bg-primary)] px-3 py-2 text-left hover:bg-[var(--chatlist-active)]"
                   >
@@ -205,7 +213,7 @@ export function GlobalSearchModal() {
 
             {query.trim().length >= 2 &&
               !busy &&
-              remoteUsers.length === 0 &&
+              visibleRemoteUsers.length === 0 &&
               chatHits.length === 0 &&
               groupHits.length === 0 &&
               (localMessages ?? []).length === 0 && (

@@ -65,12 +65,34 @@ export function encodeRichPayload(meta: RichMessageMeta): string {
     meta.kind === "text" &&
     !meta.replyTo &&
     !meta.translatedTo &&
-    !meta.forwarded
+    !meta.forwarded &&
+    !meta.statusReply &&
+    !meta.statusReplyText
   ) {
     return encodeCiphertext(meta.text ?? "");
   }
   return encodeCiphertext(`${ENVELOPE_PREFIX}${JSON.stringify(meta)}`);
 }
+
+const KNOWN_MESSAGE_TYPES = new Set<MessageContentType>([
+  "text",
+  "image",
+  "media_album",
+  "video",
+  "document",
+  "audio",
+  "voice_note",
+  "sticker",
+  "gif",
+  "contact",
+  "location",
+  "live_location",
+  "poll",
+  "system",
+  "undecryptable",
+  "unsupported",
+  "status_reply",
+]);
 
 export function decodeRichPayload(ciphertext: string): {
   decodedText: string;
@@ -88,10 +110,11 @@ export function decodeRichPayload(ciphertext: string): {
   if (plain.startsWith(ENVELOPE_PREFIX)) {
     try {
       const parsed = JSON.parse(plain.slice(ENVELOPE_PREFIX.length)) as RichMessageMeta;
+      const resolvedType: MessageContentType = KNOWN_MESSAGE_TYPES.has(parsed.kind) ? parsed.kind : "unsupported";
       const previewText = previewForMeta(parsed);
       return {
         decodedText: previewText,
-        contentType: parsed.kind || "text",
+        contentType: resolvedType,
         meta: parsed,
       };
     } catch {
@@ -206,6 +229,33 @@ export async function applySignalToLocal(msg: LocalMessage, extra: SignalExtra):
     if (local && local.contentType !== "undecryptable" && local.decodedText) {
       return { ...msg, decodedText: local.decodedText, contentType: local.contentType, meta: local.meta };
     }
+  }
+  // No ciphertext for this device (e.g. my own sent message, which the server
+  // returns without a copy or device flags): use the plaintext this browser
+  // cached when it sent it, or keep the local copy, never overwrite it with "".
+  if (!msg.ciphertext) {
+    const cached = await signalService.cached([msg.id, msg.clientMessageId]);
+    if (cached) return { ...msg, decodedText: cached.decodedText, contentType: cached.contentType, meta: cached.meta };
+    const local = (await indooDb.messages.get(msg.id)) ?? (await indooDb.messages.get(msg.clientMessageId));
+    if (local && local.decodedText) {
+      return { ...msg, ciphertext: local.ciphertext, decodedText: local.decodedText, contentType: local.contentType, meta: local.meta };
+    }
+    // Nothing to decrypt and nothing cached (e.g. a group message whose Sender
+    // Key this browser never received): show "Waiting", not an empty bubble.
+    if (msg.contentType === "text" && !msg.decodedText && !msg.meta) {
+      return { ...msg, decodedText: waitingPlaceholder(), contentType: "undecryptable", meta: { kind: "undecryptable" } };
+    }
+  }
+  // Group Sender Key message (phone wire format): decrypt with the sender's key.
+  if (msg.ciphertext && signalService.isGroupCiphertext(msg.ciphertext)) {
+    const group = await signalService.resolveGroupIncoming({
+      id: msg.id,
+      clientMessageId: msg.clientMessageId,
+      conversationId: msg.conversationId,
+      senderId: msg.senderId,
+      ciphertext: msg.ciphertext,
+    });
+    if (group) return { ...msg, decodedText: group.decodedText, contentType: group.contentType, meta: group.meta };
   }
   const signalLike =
     Boolean(extra.deviceCopyMissing) ||

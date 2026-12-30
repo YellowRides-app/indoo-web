@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, MessageSquare, Minus, Play, Plus, Share2 } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, MessageSquare, Minus, Play, Plus, Share2, Volume2, VolumeX } from "lucide-react";
 import { Forward as ForwardIcon } from "iconsax-react";
 import type { LocalMessage } from "@/db/indooDb";
 import { mediaService } from "@/services/mediaService";
@@ -10,6 +10,7 @@ import { useChatStore } from "@/store/useChatStore";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { mediaTimeLabel } from "@/components/chat/info/InfoUi";
+import { useAuthedSrc } from "@/components/status/statusApi";
 
 /** chat_media_types.dart MediaItem + the message it came from. */
 export interface ViewerItem {
@@ -31,18 +32,26 @@ export function buildViewerItems(
 ): ViewerItem[] {
   const out: ViewerItem[] = [];
   for (const m of messages) {
-    if (m.isDeleted || m.meta?.blockedMedia) continue;
+    if (m.isDeleted || m.meta?.blockedMedia || m.meta?.viewOnce || m.meta?.isViewOnce) continue;
     const own = m.senderId === "me" || (opts.selfId && m.senderId === opts.selfId);
     const sender = own ? opts.you : m.senderName || opts.fallbackSender;
     const time = mediaTimeLabel(m.createdAt, { today: opts.today, yesterday: opts.yesterday });
     const caption = m.meta?.text || undefined;
-    if ((m.contentType === "image" || m.contentType === "video") && m.meta?.mediaUrl) {
+    const isDocImage =
+      m.contentType === "document" &&
+      Boolean(m.meta?.mediaUrl) &&
+      Boolean(m.meta?.mimeType?.startsWith("image/") || /\.(jpe?g|png|gif|webp|bmp|avif)$/i.test(m.meta?.mediaName || ""));
+    const isDocVideo =
+      m.contentType === "document" &&
+      Boolean(m.meta?.mediaUrl) &&
+      Boolean(m.meta?.mimeType?.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)$/i.test(m.meta?.mediaName || ""));
+    if ((m.contentType === "image" || m.contentType === "video" || isDocImage || isDocVideo) && m.meta?.mediaUrl) {
       out.push({
         key: m.id,
         messageId: m.id,
         url: m.meta.mediaUrl,
         mediaId: m.meta.mediaId ?? m.mediaId ?? undefined,
-        isVideo: m.contentType === "video",
+        isVideo: m.contentType === "video" || isDocVideo,
         sender,
         time,
         caption,
@@ -118,12 +127,19 @@ export function MediaViewer({
   const [srcOverride, setSrcOverride] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState<1 | 1.5 | 2>(1);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
   const pointer = useRef<{ x: number; y: number; panX: number; panY: number; moved: boolean; t: number } | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   const item = items[i];
   const many = items.length > 1;
-  const src = item ? srcOverride[item.key] ?? item.url : "";
+  const rawSrc = item ? srcOverride[item.key] ?? item.url : "";
+  const authedSrc = useAuthedSrc(rawSrc || null);
+  const src = rawSrc.includes("/media/") && !rawSrc.startsWith("blob:") && !rawSrc.startsWith("data:")
+    ? (authedSrc ?? "")
+    : (authedSrc ?? rawSrc);
 
   const resetZoom = useCallback(() => {
     setZoom(1);
@@ -318,12 +334,17 @@ export function MediaViewer({
             {item.isVideo ? t("chat_video_could_not_be_played") : t("media_error_loading_image")}
           </p>
         ) : item.isVideo ? (
-          // video_player_screen.dart: plays on open, native controls.
+          // video_player_screen.dart: plays on open, native controls + mute/speed sync.
           <video
+            ref={(el) => {
+              videoElRef.current = el;
+              if (el) el.playbackRate = playbackRate;
+            }}
             key={item.key}
             src={src}
             controls
             autoPlay
+            muted={videoMuted}
             playsInline
             onError={() => void onMediaError()}
             className="max-h-full max-w-full"
@@ -378,7 +399,30 @@ export function MediaViewer({
           {item.sender && <p className="truncate text-[16px] font-semibold text-white">{item.sender}</p>}
           {subtitle && <p className="truncate text-[12.5px] text-white/70">{subtitle}</p>}
         </div>
-        {!item.isVideo && (
+        {item.isVideo ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setVideoMuted((m) => !m)}
+              title={videoMuted ? t("media_unmute") : t("media_mute")}
+              className={iconBtn}
+            >
+              {videoMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = playbackRate === 1 ? 1.5 : playbackRate === 1.5 ? 2 : 1;
+                setPlaybackRate(next);
+                if (videoElRef.current) videoElRef.current.playbackRate = next;
+              }}
+              title={t("media_speed")}
+              className="flex h-10 shrink-0 items-center justify-center rounded-full px-2.5 text-[12px] font-bold text-white hover:bg-white/10"
+            >
+              {playbackRate}x
+            </button>
+          </>
+        ) : (
           <>
             <button type="button" onClick={() => changeZoom(zoom - 0.5)} disabled={zoom <= MIN_ZOOM} title={t("web_media_zoom_out", undefined, "Zoom out")} className={iconBtn}>
               <Minus className="h-5 w-5" />
@@ -428,24 +472,33 @@ export function MediaViewer({
 /** Video thumbnail for bubbles: first frame, play icon, duration (video_bubble). */
 export function VideoThumb({
   src,
+  poster,
   durationSecs,
   onOpen,
   onError,
   className,
 }: {
   src: string;
+  poster?: string;
   durationSecs?: number;
   onOpen: () => void;
   onError?: () => void;
   className?: string;
 }) {
   const [dur, setDur] = useState<number | undefined>(durationSecs);
+  const [readyForSrc, setReadyForSrc] = useState<string | null>(null);
+  const videoReady = readyForSrc === src;
   const label = dur && dur > 0 ? `${Math.floor(dur / 60)}:${String(Math.round(dur) % 60).padStart(2, "0")}` : null;
   return (
     <button type="button" onClick={onOpen} className={cn("relative block overflow-hidden bg-black", className)}>
-      {/* #t=0.1 makes Safari paint the first frame. */}
+      {poster && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={poster} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
+      )}
+      {/* #t=0.1 makes Safari paint the first frame; keep video hidden until decoded when poster exists. */}
       <video
         src={src.includes("#") ? src : `${src}#t=0.1`}
+        poster={poster}
         preload="metadata"
         muted
         playsInline
@@ -453,8 +506,12 @@ export function VideoThumb({
           const d = e.currentTarget.duration;
           if (!durationSecs && Number.isFinite(d)) setDur(d);
         }}
+        onLoadedData={() => setReadyForSrc(src)}
         onError={onError}
-        className="pointer-events-none h-full w-full object-cover"
+        className={cn(
+          "pointer-events-none relative h-full w-full object-cover transition-opacity duration-150",
+          poster && !videoReady ? "opacity-0" : "opacity-100"
+        )}
       />
       <span className="absolute inset-0 flex items-center justify-center">
         <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white">

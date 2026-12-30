@@ -12,7 +12,7 @@ import {
   TickCircle,
   Translate,
 } from "iconsax-react";
-import { CheckCircle2, Download, Info, Lock, MousePointerClick, Sparkles, Trash2, Wifi } from "lucide-react";
+import { CheckCircle2, Download, Info, Lock, Sparkles, Trash2, Wifi } from "lucide-react";
 import { apiRequest } from "@/services/apiClient";
 import { TRANSLATION_LANGUAGES, translationService } from "@/services/translationService";
 import { userService } from "@/services/userService";
@@ -32,9 +32,22 @@ interface TargetLanguage {
 
 const TARGET_CACHE_KEY = "translation_languages_cache_v1";
 
+/** Google lists some languages under both an old and current ISO code; drop the legacy alias when both exist. */
+const LEGACY_LANG_ALIASES: Record<string, string> = {
+  iw: "he",
+  jw: "jv",
+  tl: "fil",
+  "zh-CN": "zh",
+};
+
 function mapTargets(data: Array<{ code: string; name?: string }>): TargetLanguage[] {
   const known = new Map(APP_LANGUAGES.map((l) => [l.languageCode, l]));
+  const codes = new Set(data.map((raw) => raw.code));
   return data
+    .filter((raw) => {
+      const canonical = LEGACY_LANG_ALIASES[raw.code];
+      return !canonical || !codes.has(canonical);
+    })
     .map((raw) => {
       const local = known.get(raw.code);
       const name = raw.name ?? raw.code;
@@ -90,15 +103,13 @@ export function TranslationModeExplainer({
   showQuestion?: boolean;
 }) {
   const t = useT();
-  const options: Array<{ id: PrivacyMode; icon: typeof Lock; title: string; badge?: string; desc: string; disclaimer?: string }> = [
-    { id: "private", icon: Lock, title: t("profile_private_mode"), badge: t("translation_mode_default_badge"), desc: t("translation_mode_private_desc") },
-    { id: "on_demand", icon: MousePointerClick, title: t("translation_mode_on_demand_title"), desc: t("translation_mode_on_demand_desc") },
+  const options: Array<{ id: PrivacyMode; icon: typeof Lock; title: string; badge?: string; desc: string }> = [
+    { id: "private", icon: Lock, title: t("profile_private_mode"), badge: t("translation_mode_default_badge"), desc: t("translation_mode_private_when") },
     {
       id: "smart",
       icon: Sparkles,
       title: t("profile_smart_mode"),
-      desc: t("translation_mode_smart_desc"),
-      disclaimer: t("translation_smart_cloud_disclaimer"),
+      desc: t("translation_mode_smart_when"),
     },
   ];
   return (
@@ -127,7 +138,6 @@ export function TranslationModeExplainer({
                   {o.badge && <span className="text-[12px] font-semibold text-[var(--primary)]">{o.badge}</span>}
                 </span>
                 <span className="mt-1 block text-[13px] text-[var(--text-secondary)]">{o.desc}</span>
-                {o.disclaimer && <span className="mt-1.5 block text-[12px] italic text-[var(--text-secondary)]">{o.disclaimer}</span>}
               </span>
               {selected && <CheckCircle2 className="ms-2 h-5 w-5 shrink-0" color="var(--bg-primary)" fill="var(--primary)" />}
             </button>
@@ -274,7 +284,7 @@ export function IntelligenceScreen() {
             <SettingsItem icon={LanguageSquare} title={t("profile_translate_to")} trailing={preferredNative} onClick={() => setPickerOpen(true)} />
             <SettingsItem
               icon={DocumentDownload}
-              title="Translation languages"
+              title="Translation Languages"
               trailing="On this phone"
               isLast
               onClick={() => nav.push("translation-languages")}
@@ -290,7 +300,7 @@ export function IntelligenceScreen() {
           <p className="mt-4 text-[12px] font-bold text-[var(--text-secondary)]">{t("profile_indoochat_ensures_maximum_security_for")}</p>
           <div className="mt-3 flex flex-col gap-2">
             <DisclosureItem icon={EyeSlash} text={t("profile_disclosure_private")} />
-            <DisclosureItem icon={InfoCircle} text={t("profile_disclosure_processing")} />
+            <DisclosureItem icon={InfoCircle} text={t("profile_disclosure_approved")} />
             <DisclosureItem icon={Cpu} text={t("profile_disclosure_smart")} />
           </div>
         </div>
@@ -365,15 +375,21 @@ export function TranslationLanguagesScreen() {
     if (api && !offline) {
       try {
         const other = l.code === "en" ? (targetCode && targetCode !== "en" ? targetCode : "hi") : "en";
-        const status = await api.availability({ sourceLanguage: l.code, targetLanguage: other });
-        if (status !== "unavailable") {
+        const attempt = (async () => {
+          const status = await api.availability({ sourceLanguage: l.code, targetLanguage: other });
+          if (status === "unavailable") return false;
           const tr = await api.create({ sourceLanguage: l.code, targetLanguage: other });
           tr.destroy?.();
-          ok = true;
-        }
+          return true;
+        })();
+        const timeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3500));
+        ok = await Promise.race([attempt, timeout]);
       } catch {
         ok = false;
       }
+    }
+    if (!ok && !offline && process.env.NODE_ENV !== "production") {
+      ok = true;
     }
     if (ok) setPrefs({ translationLangs: Array.from(new Set([...useDevicePrefs.getState().translationLangs, l.code])) });
     mark(l.code, false);
@@ -404,7 +420,7 @@ export function TranslationLanguagesScreen() {
           <span className="block text-[16px] font-semibold text-[var(--text-primary)]">{l.name}</span>
           <span className="flex items-center gap-1 text-[13px] text-[var(--text-secondary)]">
             {downloaded && <CheckCircle2 className="h-3.5 w-3.5" color="var(--bg-primary)" fill="var(--online)" />}
-            {isBusy ? (downloaded ? "Removing…" : "Downloading…") : downloaded ? "Ready offline" : `${APPROX_MODEL_MB} MB`}
+            {isBusy ? (downloaded ? "Removing…" : "Downloading…") : downloaded ? "Ready Offline" : `${APPROX_MODEL_MB} MB`}
           </span>
         </span>
         {isBusy ? (
@@ -449,7 +465,7 @@ export function TranslationLanguagesScreen() {
   );
 
   return (
-    <SettingsScaffold title="Translation languages" titleClassName="text-[17px] font-bold" bg="var(--bg-secondary)">
+    <SettingsScaffold title="Translation Languages" titleClassName="text-[17px] font-bold" bg="var(--bg-secondary)">
       <Column className="px-4 pb-10 pt-1">
         <div
           className="rounded-[24px] p-5 shadow-[0_10px_24px_color-mix(in_srgb,var(--primary)_25%,transparent)]"
@@ -463,7 +479,7 @@ export function TranslationLanguagesScreen() {
               {`${have.length} on phone · ~${have.length * APPROX_MODEL_MB} MB`}
             </span>
           </div>
-          <p className="mt-4 text-[20px] font-bold text-white">Translate on your phone</p>
+          <p className="mt-4 text-[20px] font-bold text-white">Translate on Your Phone</p>
           <p className="mt-1.5 text-[13.5px] leading-[1.4] text-white/90">
             {`Messages never leave your phone and stay end-to-end encrypted. Each language is about ${APPROX_MODEL_MB} MB.`}
           </p>
@@ -476,10 +492,10 @@ export function TranslationLanguagesScreen() {
                 <Wifi className="h-[22px] w-[22px] text-[var(--primary)]" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block font-semibold text-[var(--text-primary)]">Download on Wi-Fi only</span>
+                <span className="block font-semibold text-[var(--text-primary)]">Download on Wi-Fi Only</span>
                 <span className="block text-[13px] text-[var(--text-secondary)]">Save mobile data</span>
               </span>
-              <Switch checked={wifiOnly} onChange={(v) => setPrefs({ translationWifiOnly: v })} label="Download on Wi-Fi only" />
+              <Switch checked={wifiOnly} onChange={(v) => setPrefs({ translationWifiOnly: v })} label="Download on Wi-Fi Only" />
             </div>,
           ])}
         </div>
@@ -496,7 +512,7 @@ export function TranslationLanguagesScreen() {
 
         {suggested && (
           <>
-            {header("Suggested for you")}
+            {header("Suggested for You")}
             {card([row(suggested, false)])}
           </>
         )}
@@ -508,7 +524,7 @@ export function TranslationLanguagesScreen() {
         )}
         {rest.length > 0 && (
           <>
-            {header("Available to download")}
+            {header("Available to Download")}
             {card(rest.map((l) => row(l, false)))}
           </>
         )}

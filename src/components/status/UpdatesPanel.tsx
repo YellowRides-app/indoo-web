@@ -12,6 +12,7 @@ import {
   allViewed,
   latestAt,
   readMutedStatusUsers,
+  readSeenOwnStatuses,
   statusApi,
   statusTimeLabel,
   writeMutedStatusUsers,
@@ -21,6 +22,7 @@ import {
 import { StatusViewer, myViewerUser, viewerUserFromFeed, type ViewerUser } from "./StatusViewer";
 import { TextStatusComposer } from "./TextStatusComposer";
 import { MediaStatusComposer } from "./MediaStatusComposer";
+import { QuickCameraModal } from "@/components/chat/QuickCameraModal";
 import { useAvatarSrc } from "@/components/common/Avatar";
 
 /**
@@ -36,18 +38,23 @@ export function UpdatesPanel() {
 
   const [mine, setMine] = useState<StatusItem[]>([]);
   const [others, setOthers] = useState<StatusFeedUser[]>([]);
+  const [seenOwn, setSeenOwn] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [muted, setMuted] = useState<string[]>([]);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [viewer, setViewer] = useState<{ users: ViewerUser[]; index: number } | null>(null);
   const [textOpen, setTextOpen] = useState(false);
+  const [quickCameraOpen, setQuickCameraOpen] = useState(false);
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const galleryRef = useRef<HTMLInputElement | null>(null);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => setMuted(readMutedStatusUsers()), []);
+  useEffect(() => {
+    setMuted(readMutedStatusUsers());
+    setSeenOwn(readSeenOwnStatuses());
+  }, []);
 
   const refresh = useCallback(async () => {
     // One failing half should not blank the whole tab.
@@ -74,6 +81,7 @@ export function UpdatesPanel() {
 
   /** Greys the ring out locally before the next feed reload. */
   const onViewed = useCallback((statusId: string) => {
+    setSeenOwn(readSeenOwnStatuses());
     setOthers((prev) =>
       prev.map((u) =>
         u.statuses.some((s) => s.id === statusId)
@@ -84,21 +92,27 @@ export function UpdatesPanel() {
   }, []);
 
   const q = query.trim().toLowerCase();
+  const selfId = user?.userId;
   const matches = useCallback(
-    (u: StatusFeedUser) => !muted.includes(u.userId) && (!q || u.displayName.toLowerCase().includes(q)),
-    [muted, q]
+    (u: StatusFeedUser) =>
+      u.userId !== selfId &&
+      !muted.includes(u.userId) &&
+      (!q || u.displayName.toLowerCase().includes(q)),
+    [selfId, muted, q]
   );
   const recent = useMemo(() => others.filter((u) => !allViewed(u)).filter(matches), [others, matches]);
   const viewed = useMemo(() => others.filter((u) => allViewed(u)).filter(matches), [others, matches]);
   // Muted people are hidden above, so they get their own list to unmute.
   const mutedUsers = useMemo(
-    () => others.filter((u) => muted.includes(u.userId) && (!q || u.displayName.toLowerCase().includes(q))),
-    [others, muted, q]
+    () => others.filter((u) => u.userId !== selfId && muted.includes(u.userId) && (!q || u.displayName.toLowerCase().includes(q))),
+    [others, selfId, muted, q]
   );
 
   useEffect(() => {
-    setUnviewedStatusCount(others.filter((u) => !allViewed(u) && !muted.includes(u.userId)).length);
-  }, [others, muted, setUnviewedStatusCount]);
+    setUnviewedStatusCount(
+      others.filter((u) => u.userId !== selfId && !allViewed(u) && !muted.includes(u.userId)).length
+    );
+  }, [others, selfId, muted, setUnviewedStatusCount]);
 
   const myUser = mine.length ? myViewerUser(mine, user?.displayName || "My status", user?.avatarUrl) : null;
   const viewerUsers: ViewerUser[] = [
@@ -163,8 +177,10 @@ export function UpdatesPanel() {
           <>
             <button
               type="button"
-              onClick={() => cameraRef.current?.click()}
-              className={cn(roundBtn, "min-[600px]:hidden")}
+              onClick={() => setQuickCameraOpen(true)}
+              aria-label={t("calls_control_camera")}
+              title={t("calls_control_camera")}
+              className={roundBtn}
             >
               <Camera size={18} color="currentColor" />
             </button>
@@ -212,7 +228,11 @@ export function UpdatesPanel() {
               }}
               className="relative h-[56px] w-[56px] shrink-0"
             >
-              <MyStatusAvatar photoUrl={user?.avatarUrl} hasStatus={mine.length > 0} />
+              <MyStatusAvatar
+                photoUrl={user?.avatarUrl}
+                hasStatus={mine.length > 0}
+                allSeen={mine.length > 0 && mine.every((s) => seenOwn.has(s.id))}
+              />
               <span className="absolute -bottom-[2px] -right-[2px] flex h-[20px] w-[20px] items-center justify-center rounded-full border-2 border-[var(--chatlist-bg)] bg-[var(--primary)]">
                 <Add size={12} color="#fff" />
               </span>
@@ -246,7 +266,7 @@ export function UpdatesPanel() {
 
         {!loading && recent.length === 0 && viewed.length === 0 && (
           <p className="px-4 py-10 text-center text-[15px] text-[var(--text-secondary)]">
-            {q ? "No matching updates." : "No updates from your contacts yet."}
+            {q ? t("web_updates_no_match", undefined, "No matching updates.") : t("web_updates_none", undefined, "No updates from your contacts yet.")}
           </p>
         )}
 
@@ -274,7 +294,7 @@ export function UpdatesPanel() {
                 key={u.userId}
                 user={u}
                 isViewed
-                subtitle="Muted · tap to unmute"
+                subtitle={t("web_updates_muted_hint", undefined, "Muted · tap to unmute")}
                 onClick={() => {
                   toggleMute(u.userId);
                   showToast(`${u.displayName} unmuted`);
@@ -298,6 +318,13 @@ export function UpdatesPanel() {
         />
       )}
       {textOpen && <TextStatusComposer onClose={() => setTextOpen(false)} onPosted={() => void refresh()} />}
+      <QuickCameraModal
+        open={quickCameraOpen}
+        onOpenChange={(o) => {
+          setQuickCameraOpen(o);
+          if (!o) void refresh();
+        }}
+      />
       {mediaFile && (
         <MediaStatusComposer
           file={mediaFile}
@@ -320,12 +347,25 @@ function SectionTitle({ children, className }: { children: React.ReactNode; clas
   );
 }
 
-function MyStatusAvatar({ photoUrl, hasStatus }: { photoUrl?: string | null; hasStatus: boolean }) {
+function MyStatusAvatar({
+  photoUrl,
+  hasStatus,
+  allSeen = false,
+}: {
+  photoUrl?: string | null;
+  hasStatus: boolean;
+  allSeen?: boolean;
+}) {
   const { shown: src, broken, onImgError } = useAvatarSrc(photoUrl);
+  const ringColor = !hasStatus
+    ? "var(--bg-secondary)"
+    : allSeen
+      ? "color-mix(in srgb, var(--text-secondary) 35%, transparent)"
+      : "var(--primary)";
   return (
     <span
       className="flex h-full w-full items-center justify-center rounded-full p-[2px]"
-      style={{ border: `2px solid ${hasStatus ? "var(--primary)" : "var(--bg-secondary)"}` }}
+      style={{ border: `2px solid ${ringColor}` }}
     >
       <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[var(--bg-secondary)]">
         {src && !broken ? (

@@ -14,6 +14,7 @@ import {
 
 import { useEffect, useRef, useState } from "react";
 import {
+  FileText,
   Loader2,
   Lock,
   Mic,
@@ -30,9 +31,13 @@ import { indooDb, type ChatKind, type LocalMessage } from "@/db/indooDb";
 import { useChatStore } from "@/store/useChatStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { chatService } from "@/services/chatService";
+import { clearChatDraft, getChatDraft, setChatDraft } from "@/services/chatDrafts";
 import { uploadChatMedia, type E2eeMediaInfo } from "@/services/e2eeMedia";
 import { soundService } from "@/services/soundService";
 import { wsClient } from "@/services/wsClient";
+import { useAnimationPrefs } from "@/components/settings/animationPrefs";
+import { VoiceRecordingCanvas } from "@/components/settings/VoiceCanvas";
+import { AppDialog, DialogActions, DialogButton } from "@/components/common/Dialogs";
 import { GifPickerSheet } from "@/components/chat/GifPickerSheet";
 import { LocationPickerModal } from "@/components/chat/LocationModal";
 import { PollModal } from "@/components/chat/PollModal";
@@ -84,8 +89,133 @@ interface PendingMediaItem {
   id: string;
   file: File;
   previewUrl: string;
+  thumbUrl?: string;
+  durationSecs?: number;
   kind: "image" | "video" | "document" | "audio";
   caption: string;
+}
+
+const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|heic|bmp|avif)$/i;
+const VIDEO_EXT_RE = /\.(mp4|mov|webm|m4v|mkv|avi|3gp)$/i;
+const PDF_EXT_RE = /\.pdf$/i;
+
+function inferMediaKind(file: File): "image" | "video" | null {
+  if (file.type.startsWith("video/") || VIDEO_EXT_RE.test(file.name)) return "video";
+  if (file.type.startsWith("image/") || IMAGE_EXT_RE.test(file.name)) return "image";
+  return null;
+}
+
+function formatDocBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function docExtLabel(file: File): string {
+  const m = file.name.match(/\.([A-Za-z0-9]{1,6})$/);
+  if (m) return m[1].toUpperCase();
+  const sub = file.type.split("/")[1]?.split(";")[0];
+  return sub ? sub.slice(0, 6).toUpperCase() : "FILE";
+}
+
+function captureVideoThumbnail(file: File): Promise<{ thumbUrl?: string; durationSecs?: number }> {
+  if (typeof document === "undefined") return Promise.resolve({});
+  return new Promise((resolve) => {
+    const objUrl = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    video.preload = "auto";
+    video.muted = true;
+    video.playsInline = true;
+    let settled = false;
+    let fallbackDur: number | undefined;
+    const finish = (res: { thumbUrl?: string; durationSecs?: number }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(objUrl);
+      video.removeAttribute("src");
+      video.load();
+      resolve(res);
+    };
+    const captureFrame = (allowDark: boolean): string | null => {
+      try {
+        const vw = video.videoWidth || 320;
+        const vh = video.videoHeight || 180;
+        if (video.videoWidth === 0 || video.videoHeight === 0) return null;
+        const scale = Math.min(1, 360 / Math.max(vw, vh));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(vw * scale));
+        canvas.height = Math.max(1, Math.round(vh * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return null;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        if (!allowDark) {
+          const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          let sum = 0;
+          const step = Math.max(4, Math.floor(pixels.length / 400) * 4);
+          for (let i = 0; i < pixels.length; i += step) {
+            sum += pixels[i] + pixels[i + 1] + pixels[i + 2];
+          }
+          const avg = sum / Math.max(1, Math.ceil(pixels.length / step));
+          if (avg < 8) return null;
+        }
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+        return dataUrl && dataUrl.length > 64 ? dataUrl : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const timer = setTimeout(() => {
+      const fallbackImg = captureFrame(true);
+      finish({ thumbUrl: fallbackImg ?? undefined, durationSecs: fallbackDur });
+    }, 8000);
+
+    video.onerror = () => finish({});
+    video.onloadedmetadata = () => {
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration) : undefined;
+      fallbackDur = dur;
+      const tryTimes = video.duration && Number.isFinite(video.duration)
+        ? [Math.min(0.25, video.duration * 0.1), Math.min(1.0, video.duration * 0.25), 0.05]
+        : [0.1];
+      let attempt = 0;
+
+      const seekNext = () => {
+        if (attempt >= tryTimes.length) {
+          const img = captureFrame(true);
+          finish({ thumbUrl: img ?? undefined, durationSecs: dur });
+          return;
+        }
+        try {
+          video.currentTime = tryTimes[attempt];
+        } catch {
+          const img = captureFrame(true);
+          finish({ thumbUrl: img ?? undefined, durationSecs: dur });
+        }
+      };
+
+      video.onseeked = () => {
+        const isLast = attempt >= tryTimes.length - 1;
+        const img = captureFrame(isLast);
+        if (img || isLast) {
+          finish({ thumbUrl: img ?? undefined, durationSecs: dur });
+        } else {
+          attempt += 1;
+          seekNext();
+        }
+      };
+
+      video.onloadeddata = () => {
+        if (attempt === 0 && video.readyState >= 2) {
+          const img = captureFrame(false);
+          if (img) finish({ thumbUrl: img, durationSecs: dur });
+        }
+      };
+
+      seekNext();
+    };
+    video.src = objUrl;
+  });
 }
 
 export function MessageComposer({
@@ -115,6 +245,11 @@ export function MessageComposer({
   const [pendingMedia, setPendingMedia] = useState<PendingMediaItem[]>([]);
   const [activeMediaIdx, setActiveMediaIdx] = useState(0);
   const [hdQuality, setHdQuality] = useState(defaultHd);
+  const [viewOnce, setViewOnce] = useState(false);
+  const [onceIntroOpen, setOnceIntroOpen] = useState(false);
+  const voiceStyle = useAnimationPrefs((s) => s.voiceStyle);
+  const voiceSound = useAnimationPrefs((s) => s.voiceSound);
+  const pendingThumbPromisesRef = useRef<Map<string, Promise<{ thumbUrl?: string; durationSecs?: number }>>>(new Map());
 
   // Live translation state
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -132,10 +267,48 @@ export function MessageComposer({
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  // Reply / edit picked from a message menu: put the cursor in the box (like WhatsApp).
+  const replyFocusKey = replyingTo?.id ?? null;
+  useEffect(() => {
+    if (!replyFocusKey) return;
+    const t = setTimeout(() => textareaRef.current?.focus(), 50);
+    return () => clearTimeout(t);
+  }, [replyFocusKey]);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingSentAtRef = useRef<number>(0);
 
-  const contacts = useLiveQuery(() => indooDb.contacts.toArray(), [], []);
+  const dbContacts = useLiveQuery(() => indooDb.contacts.toArray(), [], []);
+  const [fetchedContacts, setFetchedContacts] = useState<Array<{ userId: string; displayName: string; phone?: string | null }>>([]);
+
+  useEffect(() => {
+    if (!contactOpen) return;
+    let alive = true;
+    chatService
+      .getContacts()
+      .then((list) => {
+        if (!alive) return;
+        setFetchedContacts(
+          list.map((c) => ({
+            userId: c.userId,
+            displayName: c.localName || c.displayName || c.phone || "IndooChat User",
+            phone: c.phone ?? null,
+          }))
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [contactOpen]);
+
+  const contacts = (() => {
+    const map = new Map<string, { userId: string; displayName: string; phone?: string | null }>();
+    for (const c of fetchedContacts) map.set(c.userId, c);
+    for (const c of dbContacts ?? []) {
+      map.set(c.userId, { userId: c.userId, displayName: c.displayName, phone: c.phone });
+    }
+    return Array.from(map.values()).sort((a, b) => a.displayName.localeCompare(b.displayName));
+  })();
 
   useEffect(() => {
     setHdQuality(defaultHd);
@@ -148,6 +321,12 @@ export function MessageComposer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
   }, [draft]);
+
+  // Restore persisted draft when switching chats (ignored while inline-editing)
+  useEffect(() => {
+    if (editingMessage) return;
+    setDraft(getChatDraft(chatId));
+  }, [chatId, editingMessage]);
 
   // Load editing text when inline edit starts
   useEffect(() => {
@@ -163,6 +342,9 @@ export function MessageComposer({
 
   const handleDraftChange = (value: string) => {
     setDraft(value);
+    if (!editingMessage) {
+      setChatDraft(chatId, value);
+    }
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current);
       typingTimeoutRef.current = null;
@@ -202,6 +384,7 @@ export function MessageComposer({
     if (activeEdit) {
       setEditingMessage(null);
     } else {
+      clearChatDraft(chatId);
       setReplyingTo(null);
       soundService.play("message_sent", 0.45);
     }
@@ -259,7 +442,7 @@ export function MessageComposer({
     setAttachOpen(false);
     setUploadError(null);
 
-    if (forceDoc || forceAudio) {
+    if (forceAudio) {
       arr.forEach((f) => {
         void handleFileUpload(f, forceDoc, forceAudio);
       });
@@ -267,19 +450,33 @@ export function MessageComposer({
     }
 
     const mediaItems: PendingMediaItem[] = [];
-    const directDocs: File[] = [];
 
     for (const file of arr) {
-      if (file.type.startsWith("image/") || file.type.startsWith("video/")) {
-        mediaItems.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          file,
-          previewUrl: URL.createObjectURL(file),
-          kind: file.type.startsWith("video/") ? "video" : "image",
-          caption: "",
+      const detectedKind = inferMediaKind(file);
+      const itemKind: PendingMediaItem["kind"] = forceDoc ? "document" : detectedKind ?? "document";
+      const itemId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      mediaItems.push({
+        id: itemId,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        kind: itemKind,
+        caption: "",
+      });
+      if (detectedKind === "video") {
+        const thumbPromise = captureVideoThumbnail(file).then((info) => {
+          pendingThumbPromisesRef.current.delete(itemId);
+          if (info.thumbUrl || info.durationSecs) {
+            setPendingMedia((prev) =>
+              prev.map((m) =>
+                m.id === itemId
+                  ? { ...m, thumbUrl: info.thumbUrl ?? m.thumbUrl, durationSecs: info.durationSecs ?? m.durationSecs }
+                  : m
+              )
+            );
+          }
+          return info;
         });
-      } else {
-        directDocs.push(file);
+        pendingThumbPromisesRef.current.set(itemId, thumbPromise);
       }
     }
 
@@ -290,9 +487,6 @@ export function MessageComposer({
         return next;
       });
     }
-    directDocs.forEach((f) => {
-      void handleFileUpload(f, true, false);
-    });
   };
 
   // Files dropped anywhere on the chat panel, or pasted while focus is not in a
@@ -324,41 +518,125 @@ export function MessageComposer({
   }, [chatId]);
 
   const clearPendingMedia = () => {
-    pendingMedia.forEach((m) => URL.revokeObjectURL(m.previewUrl));
+    pendingMedia.forEach((m) => {
+      pendingThumbPromisesRef.current.delete(m.id);
+      URL.revokeObjectURL(m.previewUrl);
+    });
     setPendingMedia([]);
     setActiveMediaIdx(0);
+    setViewOnce(false);
   };
 
   const handleSendPendingMedia = async () => {
     if (pendingMedia.length === 0) return;
     setSending(true);
     setUploadError(null);
-    const itemsToSend = [...pendingMedia];
+    const itemsToSend = pendingMedia.map((m) => ({ ...m }));
     const useHd = hdQuality;
-    clearPendingMedia();
+    const isSinglePhotoOrVideo =
+      itemsToSend.length === 1 && (itemsToSend[0].kind === "image" || itemsToSend[0].kind === "video");
+    const useViewOnce = viewOnce && isSinglePhotoOrVideo;
+    // Keep previewUrls alive until upload completes so optimistic chat previews render cleanly.
+    setPendingMedia([]);
+    setActiveMediaIdx(0);
+    setViewOnce(false);
 
+    // Give fast-resolving video thumbnails up to 1s so optimistic chat previews already carry a frame poster.
+    await Promise.all(
+      itemsToSend.map(async (item) => {
+        if (item.kind !== "video" || item.thumbUrl) return;
+        const p = pendingThumbPromisesRef.current.get(item.id) ?? captureVideoThumbnail(item.file);
+        const raced = await Promise.race([
+          p,
+          new Promise<{ thumbUrl?: string; durationSecs?: number }>((resolve) => setTimeout(() => resolve({}), 1000)),
+        ]);
+        if (raced.thumbUrl) item.thumbUrl = raced.thumbUrl;
+        if (raced.durationSecs) item.durationSecs = raced.durationSecs;
+      })
+    );
+
+    const optimisticIds: string[] = [];
+    const completedPreviewUrls = new Set<string>();
     try {
+      // Create instant optimistic preview bubbles in chat while uploading.
+      for (const item of itemsToSend) {
+        const optId = await chatService.createOptimisticMessage(chatId, {
+          kind: item.kind,
+          text: item.caption.trim() || undefined,
+          mediaUrl: item.previewUrl,
+          thumbUrl: item.thumbUrl,
+          durationSecs: item.durationSecs,
+          mediaName: item.file.name,
+          mimeType: item.file.type || (item.kind === "video" ? "video/mp4" : "image/jpeg"),
+          fileSize: item.file.size,
+          viewOnce: useViewOnce || undefined,
+          isViewOnce: useViewOnce || undefined,
+          uploading: true,
+        });
+        optimisticIds.push(optId);
+        // If thumbnail capture finishes slightly after optimistic creation, patch the row in Dexie.
+        const pendingThumb = item.kind === "video" && !item.thumbUrl ? pendingThumbPromisesRef.current.get(item.id) : undefined;
+        if (pendingThumb) {
+          void pendingThumb.then(async (info) => {
+            if (info.thumbUrl) item.thumbUrl = info.thumbUrl;
+            if (info.durationSecs) item.durationSecs = info.durationSecs;
+            if (!info.thumbUrl && !info.durationSecs) return;
+            const row = await indooDb.messages.get(optId).catch(() => undefined);
+            if (row?.meta) {
+              await indooDb.messages.update(optId, {
+                meta: {
+                  ...row.meta,
+                  thumbUrl: info.thumbUrl ?? row.meta.thumbUrl,
+                  durationSecs: info.durationSecs ?? row.meta.durationSecs,
+                },
+              }).catch(() => undefined);
+            }
+          });
+        }
+      }
+
       const uploadedItems: Array<{
         item: PendingMediaItem;
+        optimisticId: string;
         mediaId: string;
         url: string;
+        mimeType: string;
+        fileSize: number;
         e2ee?: E2eeMediaInfo;
       }> = [];
 
-      for (const item of itemsToSend) {
-        const uploaded = await uploadChatMedia(item.file, item.file.name, item.file.type, {
-          chatKind,
-          chatId,
-          hd: useHd,
-          compress: item.kind === "image",
-        });
-        uploadedItems.push({ item, mediaId: uploaded.mediaId, url: uploaded.url, e2ee: uploaded.e2ee });
+      for (let idx = 0; idx < itemsToSend.length; idx++) {
+        const item = itemsToSend[idx];
+        const optimisticId = optimisticIds[idx];
+        try {
+          const uploaded = await uploadChatMedia(item.file, item.file.name, item.file.type, {
+            chatKind,
+            chatId,
+            hd: useHd,
+            compress: item.kind === "image",
+          });
+          uploadedItems.push({
+            item,
+            optimisticId,
+            mediaId: uploaded.mediaId,
+            url: uploaded.url,
+            mimeType: uploaded.mimeType,
+            fileSize: uploaded.fileSize,
+            e2ee: uploaded.e2ee,
+          });
+        } catch (err) {
+          await chatService.failOptimisticMessage(optimisticId);
+          throw err;
+        }
       }
 
       // §7.3 Media album when 2+ images/videos are sent together. Encrypted
       // media goes one message per file, like the phone (it has no album type).
-      if (uploadedItems.length >= 2 && !uploadedItems.some((u) => u.e2ee)) {
+      if (uploadedItems.length >= 2 && uploadedItems.every((u) => u.item.kind === "image" || u.item.kind === "video") && !uploadedItems.some((u) => u.e2ee)) {
         const first = uploadedItems[0];
+        for (let idx = 1; idx < uploadedItems.length; idx++) {
+          await indooDb.messages.delete(uploadedItems[idx].optimisticId);
+        }
         const combinedCaption = uploadedItems.map((u) => u.item.caption.trim()).find(Boolean) || undefined;
         await chatService.sendMessage(
           chatId,
@@ -367,17 +645,19 @@ export function MessageComposer({
             text: combinedCaption,
             mediaId: first.mediaId,
             mediaUrl: first.url,
-            mimeType: first.item.file.type,
+            mimeType: first.mimeType,
             albumItems: uploadedItems.map((u) => ({
               kind: u.item.kind === "video" ? "video" : "image",
               mediaId: u.mediaId,
               mediaUrl: u.url,
+              thumbUrl: u.item.thumbUrl,
               caption: u.item.caption.trim() || undefined,
-              mimeType: u.item.file.type,
+              mimeType: u.mimeType,
             })),
           },
-          { kind: chatKind, mediaId: first.mediaId, mediaKey: null }
+          { kind: chatKind, mediaId: first.mediaId, mediaKey: null, optimisticId: first.optimisticId }
         );
+        uploadedItems.forEach((u) => completedPreviewUrls.add(u.item.previewUrl));
       } else {
         for (const only of uploadedItems) {
           await chatService.sendMessage(
@@ -387,18 +667,33 @@ export function MessageComposer({
               text: only.item.caption.trim() || undefined,
               mediaId: only.mediaId,
               mediaUrl: only.url,
+              thumbUrl: only.item.thumbUrl,
+              durationSecs: only.item.durationSecs,
               mediaName: only.item.file.name,
-              mimeType: only.item.file.type,
-              fileSize: only.item.file.size,
+              mimeType: only.mimeType,
+              fileSize: only.fileSize,
+              viewOnce: useViewOnce || undefined,
+              isViewOnce: useViewOnce || undefined,
               e2ee: only.e2ee,
             },
-            { kind: chatKind, mediaId: only.mediaId, mediaKey: null }
+            { kind: chatKind, mediaId: only.mediaId, mediaKey: null, optimisticId: only.optimisticId }
           );
+          completedPreviewUrls.add(only.item.previewUrl);
         }
       }
     } catch (err) {
+      for (const id of optimisticIds) {
+        await chatService.failOptimisticMessage(id).catch(() => undefined);
+      }
       setUploadError(err instanceof Error ? err.message : t("web_composer_media_send_failed", undefined, "Failed to send media"));
     } finally {
+      setTimeout(() => {
+        // Keep failed/pending previewUrls alive so error bubbles still show their media thumbnail.
+        itemsToSend.forEach((m) => {
+          pendingThumbPromisesRef.current.delete(m.id);
+          if (completedPreviewUrls.has(m.previewUrl)) URL.revokeObjectURL(m.previewUrl);
+        });
+      }, 2000);
       setSending(false);
     }
   };
@@ -408,17 +703,36 @@ export function MessageComposer({
     setSending(true);
     setUploadError(null);
     setAttachOpen(false);
+    const inferredKind = !forceDoc && !forceAudio ? inferMediaKind(file) : null;
+    const isImage = inferredKind === "image";
+    const isVideo = inferredKind === "video";
+    const isAudio = !forceDoc && (forceAudio || file.type.startsWith("audio/"));
+    const kind = isImage ? "image" : isVideo ? "video" : isAudio ? "voice_note" : "document";
+    let localPreviewUrl: string | undefined;
+    let optimisticId: string | undefined;
+    let uploadSucceeded = false;
     try {
+      let thumbInfo: { thumbUrl?: string; durationSecs?: number } = {};
+      if (isImage || isVideo || kind === "document") {
+        localPreviewUrl = URL.createObjectURL(file);
+        if (isVideo) thumbInfo = await captureVideoThumbnail(file);
+        optimisticId = await chatService.createOptimisticMessage(chatId, {
+          kind,
+          mediaUrl: localPreviewUrl,
+          thumbUrl: thumbInfo.thumbUrl,
+          durationSecs: thumbInfo.durationSecs,
+          mediaName: file.name,
+          mimeType: file.type || (isVideo ? "video/mp4" : isImage ? "image/jpeg" : "application/octet-stream"),
+          fileSize: file.size,
+          uploading: true,
+        });
+      }
       const uploaded = await uploadChatMedia(file, file.name, file.type, {
         chatKind,
         chatId,
         hd: hdQuality,
-        compress: !forceDoc && file.type.startsWith("image/"),
+        compress: !forceDoc && isImage,
       });
-      const isImage = !forceDoc && !forceAudio && file.type.startsWith("image/");
-      const isVideo = !forceDoc && !forceAudio && file.type.startsWith("video/");
-      const isAudio = !forceDoc && (forceAudio || file.type.startsWith("audio/"));
-      const kind = isImage ? "image" : isVideo ? "video" : isAudio ? "voice_note" : "document";
 
       await chatService.sendMessage(
         chatId,
@@ -426,20 +740,29 @@ export function MessageComposer({
           kind,
           mediaId: uploaded.mediaId,
           mediaUrl: uploaded.url,
+          thumbUrl: thumbInfo.thumbUrl,
+          durationSecs: thumbInfo.durationSecs,
           mediaName: file.name,
-          mimeType: file.type,
-          fileSize: file.size,
+          mimeType: uploaded.mimeType,
+          fileSize: uploaded.fileSize,
           e2ee: uploaded.e2ee,
         },
         {
           kind: chatKind,
           mediaId: uploaded.mediaId,
           mediaKey: null,
+          optimisticId,
         }
       );
+      uploadSucceeded = true;
     } catch (err) {
+      if (optimisticId) await chatService.failOptimisticMessage(optimisticId).catch(() => undefined);
       setUploadError(err instanceof Error ? err.message : t("web_composer_upload_failed", undefined, "Failed to upload file"));
     } finally {
+      if (localPreviewUrl && uploadSucceeded) {
+        const toRevoke = localPreviewUrl;
+        setTimeout(() => URL.revokeObjectURL(toRevoke), 2000);
+      }
       setSending(false);
     }
   };
@@ -491,6 +814,7 @@ export function MessageComposer({
         { kind: chatKind, mediaId: uploaded.mediaId, mediaKey: null }
       );
       voice.sent();
+      soundService.playVoice(voiceStyle, voiceSound, "send");
     } catch {
       useChatStore
         .getState()
@@ -513,6 +837,7 @@ export function MessageComposer({
     setArmed(false);
     releaseSendRef.current = false;
     VoicePlayback.pause();
+    soundService.playVoice(voiceStyle, voiceSound, "start");
     const ready = await voice.start(handsFree);
     if (releaseSendRef.current && ready) await sendVoiceDraft(ready);
   };
@@ -520,6 +845,7 @@ export function MessageComposer({
   const releaseRecording = async (cancel: boolean) => {
     if (voice.lockedRef.current && !cancel) return;
     releaseSendRef.current = !cancel;
+    if (cancel) soundService.playVoice(voiceStyle, voiceSound, "cancel");
     const ready = await voice.finish(cancel);
     if (releaseSendRef.current && ready) await sendVoiceDraft(ready);
   };
@@ -710,10 +1036,10 @@ export function MessageComposer({
       <input
         ref={docInputRef}
         type="file"
+        multiple
         className="hidden"
         onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) handleFileUpload(file, true, false);
+          if (e.target.files?.length) queueMediaPreview(e.target.files, true);
           e.target.value = "";
         }}
       />
@@ -869,27 +1195,56 @@ export function MessageComposer({
 
             {voice.isRecording ? (
               /* _buildRecordingBar */
-              <div className="flex min-h-[48px] min-w-0 flex-1 items-center rounded-[24px] bg-[var(--input-field-bg)] px-2.5">
+              <div
+                className={cn(
+                  "relative flex min-h-[48px] min-w-0 flex-1 items-center overflow-hidden rounded-[24px] bg-[var(--input-field-bg)] px-2.5",
+                  voiceStyle === "taal" && "ring-2 ring-[#F4A62A]/45"
+                )}
+              >
+                {voiceStyle === "lehar" && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 w-3/4 bg-gradient-to-r from-[#0B6E69]/18 via-[#0F847D]/10 to-transparent"
+                  />
+                )}
                 <Mic
-                  className="h-[18px] w-[18px] shrink-0 text-[var(--error,#E53935)] transition-opacity duration-250"
-                  style={{ opacity: voice.phase === "paused" ? 0.3 : 1 }}
+                  className="relative z-10 h-[18px] w-[18px] shrink-0 text-[var(--error,#E53935)] transition-opacity duration-250"
+                  style={{
+                    opacity: voice.phase === "paused" ? 0.3 : 1,
+                    animation: voiceStyle === "taal" ? "indoo-voice-taal 900ms ease-out infinite" : undefined,
+                    borderRadius: "9999px",
+                  }}
                 />
-                <span className="ms-1.5 text-[16px] tabular-nums text-[var(--text-primary)]">{voiceTime}</span>
-                <div className="ms-2 min-w-0 flex-1">
-                  {voice.locked ? (
-                    <div className="flex h-[28px] items-center justify-end">
-                      {voice.waveform.slice(0, 24).map((level, i) => (
-                        <span key={i} className="flex flex-1 justify-center px-[1px]">
-                          <span
-                            className="block w-full rounded-[2px] bg-[var(--primary)] transition-[height] duration-100"
-                            style={{ height: 3 + level * 24 }}
-                          />
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
+                <span className="relative z-10 ms-1.5 text-[16px] tabular-nums text-[var(--text-primary)]">{voiceTime}</span>
+                {voiceStyle === "akshar" && (
+                  <span className="relative z-10 ms-2 flex items-center gap-1 text-[12px] font-bold text-[var(--primary)]">
+                    <span className="animate-pulse">अ</span>
+                    <span className="animate-pulse [animation-delay:120ms]">A</span>
+                    <span className="animate-pulse [animation-delay:240ms]">म</span>
+                  </span>
+                )}
+                {voiceStyle === "moti" && (
+                  <span className="relative z-10 ms-2 flex items-center gap-1">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <span
+                        key={idx}
+                        className="h-1.5 w-1.5 rounded-full bg-[#F4A62A]"
+                        style={{ animation: `indoo-splash-float 680ms ${idx * 90}ms ease-in-out infinite` }}
+                      />
+                    ))}
+                  </span>
+                )}
+                <div className="relative z-10 ms-2 min-w-0 flex-1">
+                  <div className="flex h-[32px] items-center">
+                    <VoiceRecordingCanvas
+                      voiceStyle={voiceStyle}
+                      waveform={voice.waveform}
+                      live={voice.isRecording && voice.phase !== "paused"}
+                    />
+                  </div>
+                  {!voice.locked && (
                     <p
-                      className="truncate text-[12px]"
+                      className="pointer-events-none truncate text-center text-[10px]"
                       style={{ color: cancelArmed ? "var(--error, #E53935)" : "var(--text-secondary)" }}
                     >
                       {cancelArmed ? t("chat_voice_release_to_cancel") : t("chat_voice_slide_hint")}
@@ -898,7 +1253,7 @@ export function MessageComposer({
                 </div>
               </div>
             ) : (
-            <div className="flex min-h-[48px] min-w-0 flex-1 items-center rounded-[24px] bg-[var(--input-field-bg)] px-4">
+            <div className="flex min-h-[44px] sm:min-h-[48px] min-w-0 flex-1 items-center rounded-[24px] bg-[var(--input-field-bg)] px-3 sm:px-4">
               <textarea
                 ref={textareaRef}
                 rows={1}
@@ -973,23 +1328,23 @@ export function MessageComposer({
 
       {/* premium_attachment_grid.dart: opens below the input, 2 rows of 4 */}
       {attachOpen && !voice.isRecording && voice.phase !== "ready" && (
-        <div className="bg-[color-mix(in_srgb,var(--inputbar-bg)_95%,transparent)] px-4 pb-[max(24px,env(safe-area-inset-bottom))] pt-[18px]">
+        <div className="bg-[color-mix(in_srgb,var(--inputbar-bg)_95%,transparent)] px-2 sm:px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 sm:pt-[18px]">
           {[ATTACH_ITEMS.slice(0, 4), ATTACH_ITEMS.slice(4, 8)].map((row, ri) => (
-            <div key={ri} className={cn("flex", ri === 1 && "mt-[18px]")}>
+            <div key={ri} className={cn("flex gap-1 sm:gap-2", ri === 1 && "mt-3.5 sm:mt-[18px]")}>
               {row.map((item) => (
                 <button
                   key={item.type}
                   type="button"
                   onClick={() => onAttachmentSelected(item.type)}
-                  className="flex flex-1 flex-col items-center transition-transform duration-100 active:scale-90"
+                  className="flex min-w-0 flex-1 flex-col items-center transition-transform duration-100 active:scale-90"
                 >
                   <span
-                    className="flex h-[58px] w-[58px] items-center justify-center rounded-[18px]"
+                    className="flex h-[48px] w-[48px] sm:h-[58px] sm:w-[58px] items-center justify-center rounded-[15px] sm:rounded-[18px]"
                     style={{ background: `color-mix(in srgb, ${item.color} 14%, transparent)` }}
                   >
-                    <item.Icon size={27} color={item.color} variant="Bold" />
+                    <item.Icon size={24} color={item.color} variant="Bold" />
                   </span>
-                  <span className="mt-2 max-w-full truncate text-center text-[12.5px] font-semibold text-[color-mix(in_srgb,var(--text-primary)_75%,transparent)]">
+                  <span className="mt-1.5 sm:mt-2 max-w-full truncate px-0.5 text-center text-[11px] sm:text-[12.5px] font-semibold text-[color-mix(in_srgb,var(--text-primary)_75%,transparent)]">
                     {t(item.labelKey)}
                   </span>
                 </button>
@@ -1007,8 +1362,8 @@ export function MessageComposer({
 
       {/* Media Send Preview Modal (§7.6) */}
       {pendingMedia.length > 0 && pendingMedia[activeMediaIdx] && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[90vh] w-full max-w-[540px] flex-col overflow-hidden rounded-[24px] bg-[var(--bg-secondary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 backdrop-blur-sm">
+          <div className="flex max-h-[92dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-[20px] sm:rounded-[24px] bg-[var(--bg-secondary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)]">
             <div className="flex items-center justify-between border-b border-[var(--appbar-border)] px-4 py-3">
               <button
                 type="button"
@@ -1018,51 +1373,99 @@ export function MessageComposer({
                 <X className="h-5 w-5" />
               </button>
 
-              {/* Standard vs HD toggle (§7.6) */}
-              <div className="flex items-center gap-1 rounded-full border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setHdQuality(false)}
-                  className={cn(
-                    "rounded-full px-2.5 py-1 font-medium transition",
-                    !hdQuality
-                      ? "bg-[var(--primary)] text-[var(--on-primary)]"
-                      : "text-[var(--text-secondary)]"
-                  )}
-                >
-                  {t("chat_media_quality_standard")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHdQuality(true)}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold transition",
-                    hdQuality
-                      ? "bg-[var(--primary)] text-[var(--on-primary)]"
-                      : "text-[var(--text-secondary)]"
-                  )}
-                >
-                  <Sparkles className="h-3 w-3" />
-                  {t("chat_media_quality_hd")}
-                </button>
-              </div>
+              {pendingMedia[activeMediaIdx].kind === "document" ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--badge-primary-bg)] px-3 py-1 text-[12px] font-semibold text-[var(--primary)]">
+                  <FileText className="h-3.5 w-3.5" />
+                  {t("chat_document")}
+                </span>
+              ) : (
+                /* Standard vs HD toggle (§7.6) */
+                <div className="flex items-center gap-1 rounded-full border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setHdQuality(false)}
+                    className={cn(
+                      "rounded-full px-2.5 py-1 font-medium transition",
+                      !hdQuality
+                        ? "bg-[var(--primary)] text-[var(--on-primary)]"
+                        : "text-[var(--text-secondary)]"
+                    )}
+                  >
+                    {t("chat_media_quality_standard")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHdQuality(true)}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-semibold transition",
+                      hdQuality
+                        ? "bg-[var(--primary)] text-[var(--on-primary)]"
+                        : "text-[var(--text-secondary)]"
+                    )}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    {t("chat_media_quality_hd")}
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex max-h-[340px] items-center justify-center bg-black/90 p-3">
-              {pendingMedia[activeMediaIdx].kind === "video" ? (
-                <video
-                  src={pendingMedia[activeMediaIdx].previewUrl}
-                  controls
-                  className="max-h-[310px] rounded-[12px]"
-                />
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={pendingMedia[activeMediaIdx].previewUrl}
-                  alt={pendingMedia[activeMediaIdx].file.name}
-                  className="max-h-[310px] rounded-[12px] object-contain"
-                />
-              )}
+              {(() => {
+                const active = pendingMedia[activeMediaIdx];
+                const visualKind = inferMediaKind(active.file);
+                const isPdf = active.file.type === "application/pdf" || PDF_EXT_RE.test(active.file.name);
+                if (active.kind === "video" || (active.kind === "document" && visualKind === "video")) {
+                  return (
+                    <video
+                      src={active.previewUrl}
+                      poster={active.thumbUrl}
+                      controls
+                      muted
+                      playsInline
+                      preload="auto"
+                      className="max-h-[310px] rounded-[12px]"
+                    />
+                  );
+                }
+                if (active.kind === "image" || (active.kind === "document" && visualKind === "image")) {
+                  return (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={active.previewUrl}
+                      alt={active.file.name}
+                      className="max-h-[310px] rounded-[12px] object-contain"
+                    />
+                  );
+                }
+                if (isPdf) {
+                  return (
+                    <div className="flex w-full flex-col items-center gap-2">
+                      <iframe
+                        src={`${active.previewUrl}#toolbar=0&navpanes=0`}
+                        title={active.file.name}
+                        className="h-[260px] w-full rounded-[12px] bg-white"
+                      />
+                      <p className="max-w-full truncate text-[12px] text-white/80">
+                        {active.file.name} · {formatDocBytes(active.file.size)}
+                      </p>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="flex w-full max-w-[340px] flex-col items-center gap-3 rounded-[18px] border border-white/15 bg-[#0E161A]/90 px-6 py-7 text-center text-white">
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--primary)]/25 text-[14px] font-bold tracking-wide text-[#F4A62A] ring-1 ring-white/15">
+                      {docExtLabel(active.file)}
+                    </span>
+                    <div className="min-w-0 max-w-full">
+                      <p className="truncate text-[15px] font-semibold text-white">{active.file.name}</p>
+                      <p className="mt-1 text-[12px] text-white/70">
+                        {formatDocBytes(active.file.size)} · {active.file.type || t("web_message_file", undefined, "File")}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Thumbnail strip + Add more */}
@@ -1077,14 +1480,39 @@ export function MessageComposer({
                       idx === activeMediaIdx ? "border-[var(--primary)]" : "border-transparent opacity-70"
                     )}
                   >
-                    {m.kind === "video" ? (
-                      <div className="flex h-full w-full items-center justify-center bg-black text-[10px] text-white">
-                        {t("web_composer_video_thumb", undefined, "VID")}
-                      </div>
-                    ) : (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={m.previewUrl} alt="" className="h-full w-full object-cover" />
-                    )}
+                    {(() => {
+                      const vk = inferMediaKind(m.file);
+                      if (m.kind === "video" || (m.kind === "document" && vk === "video")) {
+                        return m.thumbUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={m.thumbUrl} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="relative flex h-full w-full items-center justify-center bg-black text-[10px] text-white">
+                            <video
+                              src={m.previewUrl}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="h-full w-full object-cover opacity-80"
+                            />
+                            <span className="absolute inset-x-0 bottom-0.5 text-center text-[9px] font-semibold tracking-wide text-white/90 drop-shadow">
+                              {t("web_composer_video_thumb", undefined, "VID")}
+                            </span>
+                          </div>
+                        );
+                      }
+                      if (m.kind === "image" || (m.kind === "document" && vk === "image")) {
+                        return (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={m.previewUrl} alt="" className="h-full w-full object-cover" />
+                        );
+                      }
+                      return (
+                        <div className="flex h-full w-full flex-col items-center justify-center bg-[var(--bg-primary)] text-[10px] font-bold text-[var(--primary)]">
+                          <span>{docExtLabel(m.file)}</span>
+                        </div>
+                      );
+                    })()}
                   </button>
                   <button
                     type="button"
@@ -1104,7 +1532,11 @@ export function MessageComposer({
               ))}
               <button
                 type="button"
-                onClick={() => imageInputRef.current?.click()}
+                onClick={() =>
+                  pendingMedia[activeMediaIdx].kind === "document"
+                    ? docInputRef.current?.click()
+                    : imageInputRef.current?.click()
+                }
                 className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] border border-dashed border-[var(--appbar-border)] text-[var(--primary)] hover:bg-[var(--chatlist-active)]"
                 title={t("web_composer_add_more", undefined, "Add more")}
               >
@@ -1112,7 +1544,7 @@ export function MessageComposer({
               </button>
             </div>
 
-            {/* Caption + Send */}
+            {/* Caption + View Once + Send */}
             <div className="flex items-center gap-2 border-t border-[var(--appbar-border)] px-4 py-3">
               <input
                 type="text"
@@ -1126,6 +1558,36 @@ export function MessageComposer({
                 placeholder={t("status_add_a_caption")}
                 className="h-[42px] flex-1 rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 text-[14px] text-[var(--text-primary)] outline-none focus:border-2 focus:border-[var(--primary)]"
               />
+              {pendingMedia.length === 1 &&
+                (pendingMedia[0].kind === "image" || pendingMedia[0].kind === "video") && (
+                  <button
+                    type="button"
+                    aria-pressed={viewOnce}
+                    title={t("chat_view_once")}
+                    onClick={() => {
+                      const next = !viewOnce;
+                      setViewOnce(next);
+                      if (next && typeof window !== "undefined") {
+                        try {
+                          if (!localStorage.getItem("once_intro_seen_v1")) {
+                            localStorage.setItem("once_intro_seen_v1", "1");
+                            setOnceIntroOpen(true);
+                          }
+                        } catch {
+                          // ignore storage errors
+                        }
+                      }
+                    }}
+                    className={cn(
+                      "indoo-pressable flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border-2 text-[14px] font-extrabold transition",
+                      viewOnce
+                        ? "border-white bg-[#0B6E69] text-white shadow-sm"
+                        : "border-[var(--text-secondary)] bg-transparent text-[var(--text-secondary)] hover:border-[var(--primary)] hover:text-[var(--primary)]"
+                    )}
+                  >
+                    1
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={handleSendPendingMedia}
@@ -1139,14 +1601,44 @@ export function MessageComposer({
         </div>
       )}
 
+      {/* First-time View Once intro dialog (once_intro_sheet.dart) */}
+      <AppDialog
+        open={onceIntroOpen}
+        onOpenChange={(o) => !o && setOnceIntroOpen(false)}
+        title={t("view_once_intro_title")}
+      >
+        <div className="mt-3 space-y-2.5 text-[13.5px] leading-[1.45] text-[var(--text-secondary)]">
+          <p>{t("view_once_intro_disappears")}</p>
+          <p>{t("view_once_intro_private")}</p>
+        </div>
+        <DialogActions>
+          <DialogButton variant="primary" onClick={() => setOnceIntroOpen(false)}>
+            {t("common_ok", undefined, "OK")}
+          </DialogButton>
+        </DialogActions>
+      </AppDialog>
+
       {/* Share Contact Picker Modal (§7.3/§7.6) */}
       {contactOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("chat_share_contact")}
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              setContactOpen(false);
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+        >
           <div className="w-full max-w-[400px] rounded-[24px] bg-[var(--bg-secondary)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-modal)]">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-[16px] font-semibold">{t("chat_share_contact")}</h3>
               <button
                 type="button"
+                aria-label={t("common_close", undefined, "Close")}
                 onClick={() => setContactOpen(false)}
                 className="rounded-full p-1 text-[var(--text-tertiary)] hover:bg-[var(--chatlist-active)]"
               >
@@ -1237,7 +1729,7 @@ export function MessageComposer({
             poll.question,
             poll.options,
             poll.allowMultipleAnswers,
-            poll.isAnonymous,
+            false,
             chatKind
           );
         }}

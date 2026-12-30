@@ -8,6 +8,7 @@ import type { BrightnessMode } from "@/lib/themes";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
+  ANIMATED_WALLPAPER_PRESETS,
   BUBBLE_COLORS,
   WALLPAPER_PRESETS,
   argbToCss,
@@ -15,7 +16,10 @@ import {
   sameWallpaper,
   type ChatTheme,
 } from "@/components/settings/chatTheme";
+import { useAnimationPrefs } from "@/components/settings/animationPrefs";
+import { SceneWallpaperCanvas, type WallpaperSceneId } from "@/components/settings/SceneWallpaper";
 import { useChatWallpaper, useConversationTheme } from "@/components/chat/chatWallpaper";
+import { ThemeCollectionsStrip } from "@/components/settings/ConversationExperienceScreen";
 import { InfoScreen, toast } from "./InfoUi";
 
 function SectionHeader({ title }: { title: string }) {
@@ -54,6 +58,8 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
   const t = useT();
   const brightnessMode = useThemeStore((s) => s.brightnessMode);
   const setBrightnessMode = useThemeStore((s) => s.setBrightnessMode);
+  const isDark = useThemeStore((s) => s.theme === "dark");
+  const animatedWallpapers = useAnimationPrefs((s) => s.animatedWallpapers);
   const { theme: chatTheme } = useChatWallpaper(chatId);
   const setTheme = useConversationTheme((s) => s.setTheme);
   const resetToGlobal = useConversationTheme((s) => s.resetToGlobal);
@@ -68,11 +74,11 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
   const outBg = chatTheme.bubbleColor ? argbToCss(chatTheme.bubbleColor) : undefined;
   const now = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-  const modes: Array<{ id: BrightnessMode; label: string }> = [
-    { id: "system", label: t("profile_follow_system") },
-    { id: "light", label: t("profile_vibrant_light") },
-    { id: "dark", label: t("profile_onyx_dark") },
-    { id: "schedule", label: t("profile_smart_schedule") },
+  const modes: Array<{ id: BrightnessMode; label: string; hint: string }> = [
+    { id: "system", label: t("theme_mode_phone"), hint: t("theme_mode_phone_hint") },
+    { id: "light", label: t("theme_mode_light"), hint: t("theme_mode_light_hint") },
+    { id: "dark", label: t("theme_mode_dark"), hint: t("theme_mode_dark_hint") },
+    { id: "schedule", label: t("theme_mode_night"), hint: t("theme_mode_night_hint") },
   ];
 
   const commitDim = (v: number) => {
@@ -85,10 +91,22 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
       <div className="pb-20">
         {/* LIVE PREVIEW */}
         <div className="relative m-4 h-[260px] overflow-hidden rounded-[20px] bg-[var(--bg-secondary)] shadow-[0_10px_30px_rgba(0,0,0,0.15)]">
-          <div
-            className={cn("absolute inset-0", previewTheme.type === "pattern" && previewTheme.value === "default" && "chat-canvas")}
-            style={chatWallpaperStyle(previewTheme)}
-          />
+          {previewTheme.type === "scene" && previewTheme.value ? (
+            <SceneWallpaperCanvas
+              scene={previewTheme.value as WallpaperSceneId}
+              dark={isDark}
+              animated={animatedWallpapers}
+            />
+          ) : (
+            <div
+              className={cn(
+                "absolute inset-0",
+                previewTheme.type === "pattern" && previewTheme.value === "default" && "chat-canvas",
+                animatedWallpapers && previewTheme.type === "gradient" && "indoo-wallpaper-animated"
+              )}
+              style={chatWallpaperStyle(previewTheme)}
+            />
+          )}
           {previewTheme.dimAmount > 0 && <div className="absolute inset-0 bg-black" style={{ opacity: previewTheme.dimAmount }} />}
           <div className="relative flex h-full flex-col justify-end gap-3 px-4 py-6">
             <div className="bubble in max-w-[80%] self-start text-[15px]">
@@ -106,8 +124,8 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
           </div>
         </div>
 
-        {/* VISUAL THEME (app-wide, as on the phone) */}
-        <SectionHeader title={t("profile_visual_theme")} />
+        {/* VISUAL THEME / LIGHT & DARK */}
+        <SectionHeader title={t("theme_mode_title")} />
         <div className="mx-4 overflow-hidden rounded-[20px] border border-[color-mix(in_srgb,var(--chatlist-divider)_10%,transparent)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]">
           {modes.map((m, i) => {
             const selected = brightnessMode === m.id;
@@ -118,8 +136,11 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
                   onClick={() => setBrightnessMode(m.id)}
                   className="indoo-pressable flex w-full items-center p-4 text-start hover:bg-[var(--chatlist-active)]"
                 >
-                  <span className={cn("flex-1 text-[15px]", selected ? "font-bold text-[var(--primary)]" : "font-medium text-[var(--text-primary)]")}>
-                    {m.label}
+                  <span className="min-w-0 flex-1">
+                    <span className={cn("block text-[15px]", selected ? "font-bold text-[var(--primary)]" : "font-medium text-[var(--text-primary)]")}>
+                      {m.label}
+                    </span>
+                    <span className="block text-[12px] text-[var(--text-secondary)]">{m.hint}</span>
                   </span>
                   {selected ? (
                     <TickCircle size={22} color="var(--primary)" variant="Bold" />
@@ -133,10 +154,13 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
           })}
         </div>
 
+        {/* THEME COLLECTIONS (app-wide 12 palettes) */}
+        <ThemeCollectionsStrip />
+
         {/* WALLPAPER DIMMING */}
         {chatTheme.type !== "none" && (
           <>
-            <SectionHeader title={t("profile_wallpaper_dimming")} />
+            <SectionHeader title={t("wallpaper_dimming_title")} />
             <div className="mx-4 flex items-center gap-2 rounded-[20px] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] px-4 py-5">
               <SunDim className="h-[18px] w-[18px] text-[var(--text-secondary)]" />
               <input
@@ -148,13 +172,55 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
                 onChange={(e) => setDimDraft(Number(e.target.value))}
                 onPointerUp={(e) => commitDim(Number((e.target as HTMLInputElement).value))}
                 onKeyUp={(e) => commitDim(Number((e.target as HTMLInputElement).value))}
-                aria-label={t("profile_wallpaper_dimming")}
+                aria-label={t("wallpaper_dimming_title")}
                 className="flex-1 accent-[var(--primary)]"
               />
               <Sun className="h-[18px] w-[18px] text-[var(--text-secondary)]" />
             </div>
           </>
         )}
+
+        {/* ANIMATED WALLPAPERS */}
+        <SectionHeader title={t("profile_animated_wallpapers")} />
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-3 px-4">
+          {ANIMATED_WALLPAPER_PRESETS.map((preset) => {
+            const selected = sameWallpaper(preset.wallpaper, chatTheme);
+            return (
+              <button key={preset.name} type="button" onClick={() => setWallpaper(preset.wallpaper)} className="indoo-pressable flex aspect-[0.7] flex-col">
+                <span className="relative flex-1">
+                  <span
+                    className="absolute inset-[2px] overflow-hidden rounded-[18px]"
+                    style={{
+                      boxShadow: selected ? "0 0 12px 2px color-mix(in srgb, var(--primary) 30%, transparent)" : undefined,
+                    }}
+                  >
+                    <SceneWallpaperCanvas
+                      scene={preset.wallpaper.value as WallpaperSceneId}
+                      dark={isDark}
+                      animated={animatedWallpapers}
+                    />
+                  </span>
+                  {selected && (
+                    <>
+                      <span className="pointer-events-none absolute inset-0 rounded-[20px] border-[2.5px] border-[var(--primary)]" />
+                      <span className="absolute end-2 top-2 rounded-full bg-[var(--primary)] p-1 shadow-[0_0_4px_rgba(0,0,0,0.2)]">
+                        <Check className="h-3 w-3 text-white" strokeWidth={3} />
+                      </span>
+                    </>
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    "mt-2.5 truncate text-center text-[12px]",
+                    selected ? "font-extrabold text-[var(--primary)]" : "font-medium text-[var(--text-secondary)]"
+                  )}
+                >
+                  {preset.name}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
         {/* CHAT WALLPAPER */}
         <SectionHeader title={t("profile_chat_wallpaper")} />
@@ -201,7 +267,15 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
                       ...chatWallpaperStyle(preset.wallpaper),
                       boxShadow: selected ? "0 0 12px 2px color-mix(in srgb, var(--primary) 30%, transparent)" : undefined,
                     }}
-                  />
+                  >
+                    {preset.wallpaper.type === "scene" && preset.wallpaper.value && (
+                      <SceneWallpaperCanvas
+                        scene={preset.wallpaper.value as WallpaperSceneId}
+                        dark={isDark}
+                        animated={false}
+                      />
+                    )}
+                  </span>
                   {selected && (
                     <>
                       <span className="pointer-events-none absolute inset-0 rounded-[20px] border-[2.5px] border-[var(--primary)]" />

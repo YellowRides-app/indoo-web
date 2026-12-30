@@ -5,8 +5,10 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
 import { markCallHandedOff } from "@/store/useGroupCallStore";
 import { chatService } from "@/services/chatService";
+import { reactionSync } from "@/services/reactionSync";
 import { setUserReaction } from "@/lib/reactions";
 import { applySignalToLocal, normalizeWsMessage, signalExtraOf } from "@/services/messageCodec";
+import { signalService } from "@/services/signal/signalService";
 import { soundService } from "@/services/soundService";
 import { notifyIncomingCall, notifyMessage } from "@/components/settings/notifications";
 import {
@@ -138,6 +140,7 @@ class IndooWebSocketClient {
         this.reconnectAttempts = 0;
         useChatStore.getState().setWsStatus("connected");
         this.startHeartbeat();
+        reactionSync.onConnected((p) => this.send(p));
 
         // Subscribe to online presence for known contacts
         const contacts = await indooDb.contacts.toArray();
@@ -166,6 +169,7 @@ class IndooWebSocketClient {
       socket.onclose = (ev) => {
         this.stopHeartbeat();
         this.ws = null;
+        reactionSync.onDisconnected();
         if (ev.code === 4001) {
           useChatStore.getState().setSessionReplacedNotice("Session replaced on another device.");
           useAuthStore.getState().clearAuth();
@@ -354,6 +358,7 @@ class IndooWebSocketClient {
             this.sendReadAck(localMsg.conversationId, localMsg.bucket, [localMsg.id]);
           }
         }
+        await reactionSync.onMessagesStored().catch(() => undefined);
       }
       return;
     }
@@ -416,6 +421,29 @@ class IndooWebSocketClient {
         await indooDb.contacts.update(pr.data.userId, { isOnline: pr.data.isOnline });
       }
       return;
+    }
+
+    // Reliable reaction sync frames (REACTION_STORED / REACTION_SYNC_DONE / REACTION_ACK / MESSAGE_REACTION).
+    if (
+      type === "MESSAGE_REACTION" ||
+      type === "message_reaction" ||
+      type === "REACTION_STORED" ||
+      type === "REACTION_SYNC_DONE" ||
+      (type === "ERROR" && parsed.code === "UNKNOWN_TYPE")
+    ) {
+      const rawP = parsed.payload;
+      let p: Record<string, unknown> = parsed;
+      if (typeof rawP === "string") {
+        try {
+          p = JSON.parse(rawP) as Record<string, unknown>;
+        } catch {
+          p = parsed;
+        }
+      } else if (rawP && typeof rawP === "object") {
+        p = rawP as Record<string, unknown>;
+      }
+      const handled = await reactionSync.onFrame(type, parsed, p);
+      if (handled) return;
     }
 
     if (type === "message.reaction.added") {
@@ -693,6 +721,10 @@ class IndooWebSocketClient {
       type === "group_event" ||
       type === "group_members_changed"
     ) {
+      if (type === "group_members_changed") {
+        const ev = (innerPayload(parsed) ?? parsed) as { conversationId?: string };
+        if (ev.conversationId) await signalService.rotateGroupKey(ev.conversationId).catch(() => undefined);
+      }
       chatService.syncChats().catch(() => undefined);
       const gid = (parsed.groupId || parsed.conversationId) as string | undefined;
       if (gid && store.activeChatId === gid) {
@@ -701,7 +733,22 @@ class IndooWebSocketClient {
       return;
     }
 
-    if (type === "sender_key_distribution" || type === "sender_key_request" || type === "undecryptable") {
+    if (type === "sender_key_distribution" || type === "SENDER_KEY_DISTRIBUTION") {
+      const frame = (innerPayload(parsed) ?? parsed) as Parameters<typeof signalService.handleSenderKeyDistribution>[0];
+      const groupId = await signalService.handleSenderKeyDistribution(frame).catch(() => null);
+      if (groupId) await redecryptGroup(groupId);
+      return;
+    }
+
+    if (type === "sender_key_request") {
+      const req = innerPayload(parsed) ?? parsed;
+      await signalService
+        .handleSenderKeyRequest(req as Parameters<typeof signalService.handleSenderKeyRequest>[0])
+        .catch(() => undefined);
+      return;
+    }
+
+    if (type === "undecryptable") {
       const cid = (parsed.conversationId || parsed.groupId) as string | undefined;
       const mid = (parsed.messageId || parsed.id) as string | undefined;
       if (type === "undecryptable" && mid && cid) {
@@ -726,3 +773,34 @@ class IndooWebSocketClient {
 
 export const wsClient = new IndooWebSocketClient();
 
+/** The JSON object inside an OutgoingMessage {type, payload: "<json>"} frame. */
+function innerPayload(parsed: Record<string, unknown>): Record<string, unknown> | null {
+  const p = parsed.payload;
+  if (typeof p === "string") {
+    try {
+      const o = JSON.parse(p);
+      return o && typeof o === "object" ? (o as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  }
+  return p && typeof p === "object" ? (p as Record<string, unknown>) : null;
+}
+
+/** A Sender Key arrived: read the group's messages that were waiting for it. */
+async function redecryptGroup(groupId: string) {
+  const waiting = await indooDb.messages
+    .where("conversationId")
+    .equals(groupId)
+    .filter((m) => m.contentType === "undecryptable" && Boolean(m.ciphertext))
+    .toArray();
+  for (const m of waiting) {
+    const next = await applySignalToLocal(m, {});
+    if (next.contentType !== "undecryptable") await indooDb.messages.put(next);
+  }
+  const chat = await indooDb.chats.get(groupId);
+  const last = (await indooDb.messages.where("conversationId").equals(groupId).sortBy("createdAt")).pop();
+  if (chat && last && last.contentType !== "undecryptable") {
+    await indooDb.chats.update(groupId, { lastMessagePreview: last.decodedText });
+  }
+}

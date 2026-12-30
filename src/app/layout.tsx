@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#245EDB",
+  themeColor: "#0B6E69",
   width: "device-width",
   initialScale: 1,
 };
@@ -39,7 +39,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="antialiased selection:bg-[var(--primary)]/25">
+      <body className="antialiased selection:bg-[var(--primary)]/25" suppressHydrationWarning>
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

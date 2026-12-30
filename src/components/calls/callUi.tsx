@@ -125,7 +125,7 @@ export interface PillButtonSpec {
 /** The frosted control pill along the bottom (phone: CallControlPill). */
 export function CallControlPill({ buttons }: { buttons: PillButtonSpec[] }) {
   return (
-    <Glass radius={40} className="flex max-w-[calc(100vw-24px)] items-center gap-2 p-2">
+    <Glass radius={40} className="flex max-w-[calc(100vw-16px)] flex-wrap items-center justify-center gap-1.5 p-1.5 sm:gap-2 sm:p-2">
       {buttons.map((b, i) => {
         const disabled = !b.onTap;
         return (
@@ -140,8 +140,8 @@ export function CallControlPill({ buttons }: { buttons: PillButtonSpec[] }) {
               b.onTap?.();
             }}
             className={cn(
-              "flex h-[50px] shrink-0 items-center justify-center rounded-full transition-all duration-200 active:scale-90",
-              b.danger ? "w-[68px]" : "w-[50px]",
+              "flex h-[42px] sm:h-[50px] shrink-0 items-center justify-center rounded-full transition-all duration-200 active:scale-90",
+              b.danger ? "w-[56px] sm:w-[68px]" : "w-[42px] sm:w-[50px]",
               b.danger ? "text-white" : b.on ? "bg-white text-black" : "bg-white/[0.16] text-white",
               disabled && "opacity-100"
             )}

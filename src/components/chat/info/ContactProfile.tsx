@@ -17,9 +17,7 @@ import {
   ReceiveSquare,
   Lock,
   SearchNormal,
-  ShieldTick,
   Star,
-  Timer1,
   Video,
 } from "iconsax-react";
 import { indooDb, type LocalChat } from "@/db/indooDb";
@@ -29,13 +27,13 @@ import { chatService } from "@/services/chatService";
 import { userService } from "@/services/userService";
 import { startOneToOneCall } from "@/components/calls/callApi";
 import { ConfirmDialog } from "@/components/common/Dialogs";
+import { DpViewerModal } from "@/components/common/DpViewerModal";
 import { ReportModal, type ReportTarget } from "@/components/chat/ReportModal";
 import type { UserProfile } from "@/types/api";
 import { useT } from "@/lib/i18n";
 import { AppBarIconButton, InfoScreen, InfoSheet, Switch, toast } from "./InfoUi";
 import type { InfoRoute } from "./routes";
-import { ChatLockDialog, DisappearingSheet, disappearLabel } from "./infoActions";
-import { SafetyNumberDialog } from "./SafetyNumberDialog";
+import { ChatLockDialog } from "./infoActions";
 
 const LANG_NAMES: Record<string, string> = {
   hi: "Hindi",
@@ -67,7 +65,17 @@ const LANG_NAMES: Record<string, string> = {
   tr: "Turkish",
   th: "Thai",
 };
-const langDisplayName = (code?: string | null) => (code ? LANG_NAMES[code] ?? code : "Hindi");
+const langDisplayName = (code?: string | null) => {
+  if (!code) return "Hindi";
+  if (LANG_NAMES[code]) return LANG_NAMES[code];
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "language" }).of(code.replace("_", "-"));
+    if (name && name.toLowerCase() !== code.toLowerCase()) return name;
+  } catch {
+    /* unknown code */
+  }
+  return code;
+};
 
 /** about_text.dart displayAboutText. */
 function displayAboutText(about?: string | null): string {
@@ -114,7 +122,7 @@ export function ContactProfile({
   const [blockConfirm, setBlockConfirm] = useState(false);
   const [report, setReport] = useState<ReportTarget | null>(null);
   const [preview, setPreview] = useState(false);
-  const [extraSheet, setExtraSheet] = useState<"disappear" | "lock" | "safety" | null>(null);
+  const [extraSheet, setExtraSheet] = useState<"lock" | null>(null);
   const locked = useChatStore((s) => s.lockedChatIds.includes(chat.id));
   const starredCount =
     useLiveQuery(
@@ -176,8 +184,8 @@ export function ContactProfile({
       <div className="flex w-full flex-col items-center pb-6 pt-4 text-center">
         <button
           type="button"
-          onClick={() => displayImage?.startsWith("http") && setPreview(true)}
-          className="flex h-[108px] w-[108px] items-center justify-center overflow-hidden rounded-full bg-[var(--bg-secondary)]"
+          onClick={() => displayImage && setPreview(true)}
+          className="indoo-pressable flex h-[108px] w-[108px] cursor-pointer items-center justify-center overflow-hidden rounded-full bg-[var(--bg-secondary)]"
         >
           {displayImage ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -273,29 +281,13 @@ export function ContactProfile({
         />
         <div className="ml-4 h-px bg-[var(--appbar-border)]" />
         <InfoTile
-          icon={<Timer1 size={24} color="currentColor" />}
-          title={t("disappear_title")}
-          trailing={<span className="text-[14px] text-[var(--text-secondary)]">{disappearLabel(t, chat.disappearingTtl)}</span>}
-          onClick={() => setExtraSheet("disappear")}
-        />
-        <div className="ml-4 h-px bg-[var(--appbar-border)]" />
-        <InfoTile
           icon={<Lock size={24} color="currentColor" />}
           title={t("chat_action_lock")}
           trailing={<span className="text-[14px] text-[var(--text-secondary)]">{locked ? t("chat_lock_state_on") : ""}</span>}
           onClick={() => setExtraSheet("lock")}
         />
-        <div className="ml-4 h-px bg-[var(--appbar-border)]" />
-        <InfoTile
-          icon={<ShieldTick size={24} color="currentColor" />}
-          title={t("chat_verify_safety_number")}
-          trailing={<Chevron />}
-          onClick={() => setExtraSheet("safety")}
-        />
       </div>
-      <DisappearingSheet chat={chat} open={extraSheet === "disappear"} onClose={() => setExtraSheet(null)} />
       <ChatLockDialog chat={chat} open={extraSheet === "lock"} onClose={() => setExtraSheet(null)} />
-      <SafetyNumberDialog open={extraSheet === "safety"} onClose={() => setExtraSheet(null)} userId={userId} userName={name} />
 
       {/* Danger zone */}
       <div className="space-y-3 px-4 pb-16">
@@ -342,20 +334,13 @@ export function ContactProfile({
           userService.getBlockStatus(userId).then(setIsBlocked).catch(() => undefined);
         }}
       />
-      {preview && displayImage && (
-        <div className="fixed inset-0 z-[65] flex flex-col bg-black" onClick={() => setPreview(false)}>
-          <div className="flex h-14 items-center gap-2 px-2 text-white">
-            <button type="button" aria-label="Close" className="rounded-full p-3 hover:bg-white/10">
-              <X className="h-6 w-6" />
-            </button>
-            <span className="text-[17px] font-semibold">{displayName}</span>
-          </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={displayImage} alt="" className="max-h-full max-w-full object-contain" />
-          </div>
-        </div>
-      )}
+      <DpViewerModal
+        open={preview}
+        onClose={() => setPreview(false)}
+        name={displayName}
+        subtitle={displayPhone ? formatPhoneForDisplay(displayPhone) : undefined}
+        src={displayImage}
+      />
     </InfoScreen>
   );
 }

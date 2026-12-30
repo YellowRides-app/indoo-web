@@ -18,12 +18,21 @@ import {
   type LocalTrackPublication,
   type Participant,
   type RemoteTrack,
+  type RemoteTrackPublication,
   type TrackPublication,
 } from "livekit-client";
-import { apiRequest, GATEWAY_BASE_URL } from "@/services/apiClient";
+import { apiRequest, GATEWAY_BASE_URL, isDevLocalSession } from "@/services/apiClient";
 import { MeshSession, type MeshPeer } from "@/services/rtcMesh";
-import { livekitUrlOf } from "./callApi";
-import { LK_AUDIO_OPTIONS, LK_ROOM_OPTIONS, lkVideoOptions } from "./livekitOptions";
+import { livekitUrlOf, recordDevCallHistory } from "./callApi";
+import {
+  LK_AUDIO_OPTIONS,
+  LK_ROOM_OPTIONS,
+  applySenderVideoQuality,
+  livekitVideoQuality,
+  lkVideoOptions,
+  qualityConstraints,
+  type CallQuality,
+} from "./livekitOptions";
 import { soundService } from "@/services/soundService";
 import { userService } from "@/services/userService";
 import { wsClient } from "@/services/wsClient";
@@ -151,15 +160,19 @@ function payloadOf(res: unknown): { call: GroupCallInfo; join: JoinInfo | null }
 }
 
 /** GET /group-calls/active — is a call running in this chat (e.g. started while we were offline)? */
-export async function refreshLiveGroupCall(conversationId: string) {
+export async function refreshLiveGroupCall(conversationId: string): Promise<GroupCallInfo | null> {
+  if (isDevLocalSession()) return null;
   try {
     const res = await apiRequest<{ call?: unknown }>(
       `/group-calls/active?conversationId=${encodeURIComponent(conversationId)}`,
       { method: "GET" }
     );
-    store().setLive(conversationId, parseGroupCallInfo(res?.call ?? null));
+    const parsed = parseGroupCallInfo(res?.call ?? null);
+    store().setLive(conversationId, parsed);
+    return parsed;
   } catch {
     // Keep what we have; frames will correct it.
+    return null;
   }
 }
 
@@ -258,11 +271,37 @@ export async function startGroupCall(conversationId: string, type: GroupCallMedi
     return;
   }
   if (useChatStore.getState().activeCall) return; // already in a 1:1 call
+  if (isDevLocalSession()) {
+    const devCall: GroupCallInfo = {
+      id: `dev-gcall-${Date.now()}`,
+      conversationId,
+      groupName: "IndooChat Group",
+      type,
+      startedBy: selfId() || "me",
+      startedByName: "You",
+      participantIds: [selfId() || "me"],
+      adhoc: false,
+      upgradeFrom: null,
+    };
+    localStream = await openLocalMedia(type === "video").catch(() => new MediaStream());
+    store().patch({
+      ...IDLE_GROUP_CALL,
+      phase: "connected",
+      call: devCall,
+      cameraOn: type === "video" && Boolean(localStream?.getVideoTracks().length),
+      connectedAt: Date.now(),
+    });
+    persistGroupCallState();
+    store().bump();
+    return;
+  }
   connecting = true;
   store().patch({ ...IDLE_GROUP_CALL, phase: "connecting", cameraOn: type === "video" });
+  persistGroupCallState();
   try {
     const res = await apiRequest("/group-calls", { method: "POST", body: { conversationId, callType: type } });
     await connect(res);
+    persistGroupCallState();
   } catch (e) {
     console.warn("[group-call] start failed", e);
     finish(false);
@@ -278,9 +317,11 @@ export async function joinGroupCall(cameraOn?: boolean) {
   stopRing();
   connecting = true;
   store().patch({ phase: "connecting", minimized: false, cameraOn: cameraOn ?? call.type === "video" });
+  persistGroupCallState();
   try {
     const res = await apiRequest(`/group-calls/${encodeURIComponent(call.id)}/join`, { method: "POST" });
     await connect(res);
+    persistGroupCallState();
   } catch (e) {
     console.warn("[group-call] join failed", e);
     finish(false);
@@ -335,13 +376,62 @@ export async function inviteToGroupCall(userIds: string[]): Promise<boolean> {
 }
 
 export function leaveGroupCall() {
-  const call = store().call;
-  if (call) {
+  const s = store();
+  const call = s.call;
+  if (call && (isDevLocalSession() || call.id.startsWith("dev-gcall-"))) {
+    const selfId = useAuthStore.getState().user?.userId || "me";
+    const secs = s.connectedAt ? Math.floor((Date.now() - s.connectedAt) / 1000) : null;
+    recordDevCallHistory({
+      id: call.id,
+      callerId: call.startedBy || selfId,
+      calleeId: call.conversationId,
+      type: call.type,
+      status: "ENDED",
+      direction: call.startedBy && call.startedBy !== selfId ? "incoming" : "outgoing",
+      otherParty: {
+        userId: call.conversationId,
+        name: call.groupName || "IndooChat Group",
+        avatarUrl: null,
+      },
+      createdAt: s.connectedAt ?? Date.now(),
+      durationSeconds: secs,
+      isGroup: true,
+      conversationId: call.conversationId,
+      participantCount: Math.max(1, call.participantIds.length),
+    });
+  } else if (call && !isDevLocalSession() && !call.id.startsWith("dev-gcall-")) {
     void apiRequest(`/group-calls/${encodeURIComponent(call.id)}/leave`, { method: "POST" })
       .catch(() => undefined)
       .finally(() => refreshLiveGroupCall(call.conversationId));
   }
   finish(true);
+}
+
+const GROUP_CALL_STORAGE_KEY = "indoochat-active-group-call";
+const MAX_GROUP_RESTORE_MS = 4 * 60 * 60 * 1000;
+
+function persistGroupCallState() {
+  if (typeof window === "undefined") return;
+  try {
+    const s = store();
+    if (!s.call || s.phase === "idle") {
+      sessionStorage.removeItem(GROUP_CALL_STORAGE_KEY);
+      return;
+    }
+    sessionStorage.setItem(
+      GROUP_CALL_STORAGE_KEY,
+      JSON.stringify({
+        call: s.call,
+        phase: s.phase,
+        micOn: s.micOn,
+        cameraOn: s.cameraOn,
+        speakerOn: s.speakerOn,
+        minimized: s.minimized,
+        connectedAt: s.connectedAt,
+        savedAt: Date.now(),
+      })
+    );
+  } catch {}
 }
 
 function finish(withTone: boolean) {
@@ -350,6 +440,7 @@ function finish(withTone: boolean) {
   releaseMedia();
   if (withTone || hadMedia) soundService.play("call_end", 0.6);
   store().patch({ ...IDLE_GROUP_CALL });
+  persistGroupCallState();
   store().bump();
   window.dispatchEvent(new Event("indoo:calls-changed"));
 }
@@ -360,18 +451,19 @@ export function toggleGroupMic() {
   const on = !store().micOn;
   localStream?.getAudioTracks().forEach((t) => (t.enabled = on));
   store().patch({ micOn: on });
+  persistGroupCallState();
   mesh?.setMedia({ micOn: on, cameraOn: store().cameraOn });
   void lkRoom?.localParticipant.setMicrophoneEnabled(on).catch(() => undefined);
 }
 
 export async function toggleGroupCamera() {
   const on = !store().cameraOn;
+  if (!localStream) localStream = new MediaStream();
   const stream = localStream;
-  if (!stream) return;
   if (on && stream.getVideoTracks().length === 0) {
     try {
       const cam = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: store().frontCamera ? "user" : "environment" },
+        video: { facingMode: { ideal: store().frontCamera ? "user" : "environment" }, ...qualityConstraints("auto") },
       });
       const track = cam.getVideoTracks()[0];
       if (!track) return;
@@ -380,15 +472,37 @@ export async function toggleGroupCamera() {
       if (!mesh) stream.addTrack(track);
       if (lkRoom) await lkRoom.localParticipant.publishTrack(track, lkVideoOptions()).catch(() => undefined);
     } catch {
+      useChatStore.getState().showToast("Camera unavailable or permission denied");
       return; // no camera
     }
   }
   stream.getVideoTracks().forEach((t) => (t.enabled = on));
   const camPub = lkRoom?.localParticipant.getTrackPublication(Track.Source.Camera) as LocalTrackPublication | undefined;
   if (camPub?.track) await (on ? camPub.unmute() : camPub.mute()).catch(() => undefined);
+  else if (lkRoom) await lkRoom.localParticipant.setCameraEnabled(on).catch(() => undefined);
   store().patch({ cameraOn: on });
+  persistGroupCallState();
   mesh?.setMedia({ micOn: store().micOn, cameraOn: on });
   store().bump();
+}
+
+export async function setGroupCallQuality(q: CallQuality) {
+  const track = localStream?.getVideoTracks()[0];
+  await track?.applyConstraints(qualityConstraints(q)).catch(() => undefined);
+  await mesh?.applyVideoQuality(q);
+  if (lkRoom) {
+    const camPub = lkRoom.localParticipant.getTrackPublication(Track.Source.Camera) as LocalTrackPublication | undefined;
+    const sender = (camPub?.track as { sender?: RTCRtpSender } | undefined)?.sender;
+    if (sender) await applySenderVideoQuality(sender, q);
+    const rk = livekitVideoQuality(q);
+    lkRoom.remoteParticipants.forEach((rp) => {
+      rp.trackPublications.forEach((tp) => {
+        if (tp.kind === Track.Kind.Video) {
+          (tp as RemoteTrackPublication).setVideoQuality?.(rk);
+        }
+      });
+    });
+  }
 }
 
 export async function switchGroupCamera() {
@@ -418,10 +532,12 @@ export async function switchGroupCamera() {
 
 export function toggleGroupSpeaker() {
   store().patch({ speakerOn: !store().speakerOn });
+  persistGroupCallState();
 }
 
 export function setGroupCallMinimized(minimized: boolean) {
   store().patch({ minimized });
+  persistGroupCallState();
 }
 
 /* ---------------- socket frames ---------------- */
@@ -481,26 +597,75 @@ function onFrame(type: string, frame: Raw) {
   }
 }
 
-/** Leave on tab close, so the call doesn't keep us as "in it". */
-function onPageHide() {
-  const call = store().call;
-  const token = useAuthStore.getState().accessToken;
-  if (!call || store().phase === "idle" || store().phase === "incoming" || !token) return;
+let restoringGroup = false;
+
+async function restoreGroupCallIfAny() {
+  if (restoringGroup || typeof window === "undefined") return;
+  if (store().phase !== "idle") return;
+  restoringGroup = true;
   try {
-    void fetch(`${GATEWAY_BASE_URL}/group-calls/${encodeURIComponent(call.id)}/leave`, {
-      method: "POST",
-      keepalive: true,
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const raw = sessionStorage.getItem(GROUP_CALL_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw) as {
+      call?: GroupCallInfo;
+      phase?: string;
+      micOn?: boolean;
+      cameraOn?: boolean;
+      speakerOn?: boolean;
+      minimized?: boolean;
+      connectedAt?: number | null;
+      savedAt?: number;
+    };
+    if (!saved?.call?.id || !saved.call.conversationId) {
+      sessionStorage.removeItem(GROUP_CALL_STORAGE_KEY);
+      return;
+    }
+    if (saved.savedAt && Date.now() - saved.savedAt > MAX_GROUP_RESTORE_MS) {
+      sessionStorage.removeItem(GROUP_CALL_STORAGE_KEY);
+      return;
+    }
+    if (isDevLocalSession() || saved.call.id.startsWith("dev-gcall-")) {
+      localStream = await openLocalMedia(Boolean(saved.cameraOn)).catch(() => new MediaStream());
+      if (saved.micOn === false) localStream.getAudioTracks().forEach((t) => (t.enabled = false));
+      store().patch({
+        ...IDLE_GROUP_CALL,
+        phase: "connected",
+        call: saved.call,
+        micOn: saved.micOn ?? true,
+        cameraOn: Boolean(saved.cameraOn) && Boolean(localStream?.getVideoTracks().length),
+        speakerOn: saved.speakerOn ?? true,
+        minimized: Boolean(saved.minimized),
+        connectedAt: saved.connectedAt ?? Date.now(),
+      });
+      store().bump();
+      return;
+    }
+    const active = await refreshLiveGroupCall(saved.call.conversationId);
+    if (active && active.id === saved.call.id) {
+      store().patch({
+        call: active,
+        micOn: saved.micOn ?? true,
+        speakerOn: saved.speakerOn ?? true,
+        minimized: Boolean(saved.minimized),
+        connectedAt: saved.connectedAt ?? Date.now(),
+      });
+      await joinGroupCall(Boolean(saved.cameraOn));
+    } else {
+      sessionStorage.removeItem(GROUP_CALL_STORAGE_KEY);
+    }
   } catch {
-    // best effort
+    // Ignore storage errors
+  } finally {
+    restoringGroup = false;
   }
 }
 
 /** Subscribe once to the socket (called by GroupCallScreen on mount). */
 export function ensureGroupCallListener() {
-  if (listening || typeof window === "undefined") return;
-  listening = true;
-  wsClient.onFrame(onFrame);
-  window.addEventListener("pagehide", onPageHide);
+  if (typeof window === "undefined") return;
+  if (!listening) {
+    listening = true;
+    wsClient.onFrame(onFrame);
+  }
+  void restoreGroupCallIfAny();
 }

@@ -8,12 +8,11 @@ import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { APP_LANGUAGES } from "./languages";
 import { useDevicePrefs } from "./prefs";
-import { SettingsScaffold, useSettingsNav } from "./ui";
+import { SettingsScaffold } from "./ui";
 
 /** LanguageSettingsScreen (profile/screen/language_settings_screen.dart). */
 export function AppLanguageScreen() {
   const t = useT();
-  const nav = useSettingsNav();
   const appLang = useChatStore((s) => s.appLang);
   const setAppLang = useChatStore((s) => s.setAppLang);
   const country = useDevicePrefs((s) => s.appLangCountry);
@@ -62,7 +61,6 @@ export function AppLanguageScreen() {
                   type="button"
                   onClick={async () => {
                     setPrefs({ appLangCountry: lang.countryCode ?? null });
-                    nav.close();
                     await setAppLang(lang.languageCode);
                   }}
                   className={cn(

@@ -59,6 +59,29 @@ export interface ActiveCallSession {
   remoteStream?: MediaStream | null;
 }
 
+const ACTIVE_CALL_STORAGE_KEY = "indoochat-active-call";
+const CALL_PREFS_STORAGE_KEY = "indoochat-call-prefs";
+
+function persistActiveCall(call: ActiveCallSession | null, minimized: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!call || call.status === "ended") {
+      sessionStorage.removeItem(ACTIVE_CALL_STORAGE_KEY);
+      sessionStorage.removeItem(CALL_PREFS_STORAGE_KEY);
+      return;
+    }
+    const { localStream: _l, remoteStream: _r, ...serializable } = call;
+    void _l;
+    void _r;
+    sessionStorage.setItem(
+      ACTIVE_CALL_STORAGE_KEY,
+      JSON.stringify({ ...serializable, minimized, savedAt: Date.now() })
+    );
+  } catch {
+    // Ignore storage quota/security errors.
+  }
+}
+
 interface ChatUiState {
   activeChatId: string | null;
   activeNavTab: NavTab;
@@ -89,6 +112,7 @@ interface ChatUiState {
   newChatModalOpen: boolean;
   /** Which sheet the "Select contact" screen opens on ("New group" menu item). */
   newChatInitialSheet: "none" | "group";
+  broadcastModalOpen: boolean;
   starredModalOpen: boolean;
   globalSearchModalOpen: boolean;
   preferredTranslateLang: string;
@@ -114,6 +138,8 @@ interface ChatUiState {
   activeCustomListId: string | null;
   lockedChatIds: string[];
   chatLockPasscode: string | null;
+  lockedInboxUnlocked: boolean;
+  pendingJumpMessageId: string | null;
   selectedMessageIds: string[];
   callMinimized: boolean;
   missedCallBadgeCount: number;
@@ -141,6 +167,7 @@ interface ChatUiState {
   updateActiveCall: (patch: Partial<ActiveCallSession>) => void;
   setNewChatModalOpen: (open: boolean) => void;
   openNewGroup: () => void;
+  setBroadcastModalOpen: (open: boolean) => void;
   setStarredModalOpen: (open: boolean) => void;
   setGlobalSearchModalOpen: (open: boolean) => void;
   setPreferredTranslateLang: (lang: string) => void;
@@ -168,6 +195,8 @@ interface ChatUiState {
   toggleChatInCustomList: (listId: string, chatId: string) => void;
   toggleChatLock: (chatId: string) => void;
   setChatLockPasscode: (pin: string | null) => void;
+  setLockedInboxUnlocked: (unlocked: boolean) => void;
+  setPendingJumpMessageId: (id: string | null) => void;
   toggleSelectMessage: (msgId: string) => void;
   clearSelectedMessages: () => void;
   setCallMinimized: (minimized: boolean) => void;
@@ -207,6 +236,7 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
   activeCall: null,
   newChatModalOpen: false,
   newChatInitialSheet: "none",
+  broadcastModalOpen: false,
   starredModalOpen: false,
   globalSearchModalOpen: false,
   preferredTranslateLang: "hi",
@@ -232,6 +262,8 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
   activeCustomListId: null,
   lockedChatIds: [],
   chatLockPasscode: null,
+  lockedInboxUnlocked: false,
+  pendingJumpMessageId: null,
   selectedMessageIds: [],
   callMinimized: false,
   missedCallBadgeCount: 0,
@@ -247,7 +279,18 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
       infoPanelOpen: false,
       selectedMessageIds: [],
     }),
-  setActiveNavTab: (activeNavTab) => set({ activeNavTab }),
+  setActiveNavTab: (activeNavTab) =>
+    set((state) => {
+      if (activeNavTab === "chats") return { activeNavTab };
+      const closingLocked = state.activeChatId ? state.lockedChatIds.includes(state.activeChatId) : false;
+      return {
+        activeNavTab,
+        lockedInboxUnlocked: false,
+        ...(closingLocked
+          ? { activeChatId: null, infoPanelOpen: false, replyingTo: null, editingMessage: null, selectedMessageIds: [] }
+          : {}),
+      };
+    }),
   setFilterTab: (filterTab) => set({ filterTab }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setWsStatus: (wsStatus) => set({ wsStatus }),
@@ -279,15 +322,33 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
   setInfoPanelOpen: (infoPanelOpen) => set({ infoPanelOpen }),
   // The You tab shows its sections in the right-hand pane, like the phone.
   openSettingsDrawer: (tab = "profile") =>
-    set({ activeNavTab: "settings", settingsTab: tab, settingsDrawerOpen: false, settingsPaneOpen: true }),
+    set((state) => {
+      const closingLocked = state.activeChatId ? state.lockedChatIds.includes(state.activeChatId) : false;
+      return {
+        activeNavTab: "settings",
+        settingsTab: tab,
+        settingsDrawerOpen: false,
+        settingsPaneOpen: true,
+        lockedInboxUnlocked: false,
+        ...(closingLocked
+          ? { activeChatId: null, infoPanelOpen: false, replyingTo: null, editingMessage: null, selectedMessageIds: [] }
+          : {}),
+      };
+    }),
   closeSettingsDrawer: () => set({ settingsDrawerOpen: false, settingsPaneOpen: false }),
-  setActiveCall: (activeCall) => set({ activeCall }),
+  setActiveCall: (activeCall) => {
+    persistActiveCall(activeCall, activeCall ? get().callMinimized : false);
+    set({ activeCall });
+  },
   updateActiveCall: (patch) =>
-    set((state) => ({
-      activeCall: state.activeCall ? { ...state.activeCall, ...patch } : null,
-    })),
+    set((state) => {
+      const next = state.activeCall ? { ...state.activeCall, ...patch } : null;
+      persistActiveCall(next, state.callMinimized);
+      return { activeCall: next };
+    }),
   setNewChatModalOpen: (newChatModalOpen) => set({ newChatModalOpen, newChatInitialSheet: "none" }),
-  openNewGroup: () => set({ newChatModalOpen: true, newChatInitialSheet: "group" }),
+  openNewGroup: () => set({ newChatModalOpen: true, newChatInitialSheet: "none" }),
+  setBroadcastModalOpen: (broadcastModalOpen) => set({ broadcastModalOpen }),
   setStarredModalOpen: (starredModalOpen) => set({ starredModalOpen }),
   setGlobalSearchModalOpen: (globalSearchModalOpen) => set({ globalSearchModalOpen }),
   setPreferredTranslateLang: (preferredTranslateLang) => {
@@ -393,8 +454,17 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
       const lockedC = localStorage.getItem("indoochat-locked-chats");
       const lockPass = localStorage.getItem("indoochat-chat-lock-pin");
 
+      const safeJson = <T>(raw: string | null, fallback: T): T => {
+        if (!raw) return fallback;
+        try {
+          return JSON.parse(raw) as T;
+        } catch {
+          return fallback;
+        }
+      };
+
       const resolvedMode: PrivacyMode =
-        pMode === "smart" || pMode === "on_demand" || pMode === "private"
+        pMode === "smart" || pMode === "private"
           ? pMode
           : auto === "1"
             ? "smart"
@@ -408,7 +478,7 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
         ...(pulse !== null ? { deliveryPulse: pulse === "1" } : {}),
         ...(wp ? { wallpaperPreset: wp } : {}),
         ...(wpDim !== null ? { wallpaperDimming: Number(wpDim) || 0 } : {}),
-        ...(pin ? { appLockPin: pin } : {}),
+        appLockPin: pin || null,
         ...(showOrig !== null ? { showOriginalDefault: showOrig === "1" } : {}),
         ...(tone !== null ? { smartToneMatching: tone === "1" } : {}),
         ...(eng ? { enginePriority: eng } : {}),
@@ -417,15 +487,17 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
         ...(hd !== null ? { sendInHd: hd === "1" } : {}),
         ...(lowD !== null ? { lowDataMode: lowD === "1" } : {}),
         ...(aLang ? { appLang: aLang } : {}),
-        ...(cLists ? { customLists: JSON.parse(cLists) } : {}),
-        ...(lockedC ? { lockedChatIds: JSON.parse(lockedC) } : {}),
+        customLists: safeJson(cLists, []),
+        lockedChatIds: safeJson(lockedC, []),
         ...(lockPass ? { chatLockPasscode: lockPass } : {}),
       });
-      if (aLang) {
-        i18nService.loadBundle(aLang).then((bundle) => set({ i18nStrings: bundle })).catch(() => undefined);
-      } else {
-        i18nService.applyDocumentDirection("en");
-      }
+      const targetLang = aLang || "en";
+      void i18nService.loadQuickBundle(targetLang).then((quick) => {
+        if (get().appLang === targetLang) set({ i18nStrings: quick });
+      });
+      void i18nService.fetchRemoteOverrides(targetLang).then((remote) => {
+        if (remote && get().appLang === targetLang) set({ i18nStrings: remote });
+      });
     } catch {}
   },
 
@@ -468,9 +540,15 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
   },
   setAppLang: async (appLang) => {
     try { localStorage.setItem("indoochat-app-lang", appLang); } catch {}
+    i18nService.applyDocumentDirection(appLang);
     set({ appLang });
-    const bundle = await i18nService.loadBundle(appLang);
-    set({ i18nStrings: bundle });
+    const quick = await i18nService.loadQuickBundle(appLang);
+    if (get().appLang !== appLang) return;
+    set({ i18nStrings: quick });
+    const remote = await i18nService.fetchRemoteOverrides(appLang);
+    if (remote && get().appLang === appLang) {
+      set({ i18nStrings: remote });
+    }
   },
   setActiveCustomListId: (activeCustomListId) => set({ activeCustomListId }),
   createCustomList: (name) =>
@@ -506,9 +584,16 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
   toggleChatLock: (chatId) =>
     set((state) => {
       const exists = state.lockedChatIds.includes(chatId);
+      const lockingNow = !exists;
       const next = exists ? state.lockedChatIds.filter((id) => id !== chatId) : [...state.lockedChatIds, chatId];
       try { localStorage.setItem("indoochat-locked-chats", JSON.stringify(next)); } catch {}
-      return { lockedChatIds: next };
+      return {
+        lockedChatIds: next,
+        ...(lockingNow && state.activeChatId === chatId
+          ? { activeChatId: null, infoPanelOpen: false, lockedInboxUnlocked: false }
+          : {}),
+        ...(lockingNow && state.lockedChatIds.length === 0 ? {} : {}),
+      };
     }),
   setChatLockPasscode: (chatLockPasscode) => {
     try {
@@ -517,6 +602,18 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
     } catch {}
     set({ chatLockPasscode });
   },
+  setPendingJumpMessageId: (pendingJumpMessageId) => set({ pendingJumpMessageId }),
+  setLockedInboxUnlocked: (lockedInboxUnlocked) =>
+    set((state) => {
+      if (lockedInboxUnlocked) return { lockedInboxUnlocked: true };
+      const closingLocked = state.activeChatId ? state.lockedChatIds.includes(state.activeChatId) : false;
+      return {
+        lockedInboxUnlocked: false,
+        ...(closingLocked
+          ? { activeChatId: null, infoPanelOpen: false, replyingTo: null, editingMessage: null, selectedMessageIds: [] }
+          : {}),
+      };
+    }),
   toggleSelectMessage: (msgId) =>
     set((state) => ({
       selectedMessageIds: state.selectedMessageIds.includes(msgId)
@@ -524,7 +621,11 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
         : [...state.selectedMessageIds, msgId],
     })),
   clearSelectedMessages: () => set({ selectedMessageIds: [] }),
-  setCallMinimized: (callMinimized) => set({ callMinimized }),
+  setCallMinimized: (callMinimized) => {
+    const active = get().activeCall;
+    if (active) persistActiveCall(active, callMinimized);
+    set({ callMinimized });
+  },
   setMissedCallBadgeCount: (missedCallBadgeCount) => set({ missedCallBadgeCount }),
   setUnviewedStatusCount: (unviewedStatusCount) => set({ unviewedStatusCount }),
   setSessionReplacedNotice: (sessionReplacedNotice) => set({ sessionReplacedNotice }),

@@ -14,7 +14,7 @@ export interface ThemeCollection {
 }
 
 export const THEME_CATALOG: readonly ThemeCollection[] = [
-  { id: "serene_blue", name: "Signature Blue", ink: "#245EDB", glow: "#8AB4FF", canvas: "#EFF3F8" },
+  { id: "serene_blue", name: "Indoo Emerald", ink: "#0B6E69", glow: "#F4A62A", canvas: "#E8EEF0" },
   { id: "emerald", name: "Emerald", ink: "#087354", glow: "#65DBB3", canvas: "#EDF7F2" },
   { id: "violet", name: "Violet", ink: "#6D38C5", glow: "#C6A3FF", canvas: "#F4EFFB" },
   { id: "rose", name: "Rose", ink: "#B62E61", glow: "#FFA1C2", canvas: "#FCF0F5" },
@@ -38,9 +38,9 @@ export const DARK_PRESETS: ReadonlyArray<{
   {
     id: "serene_blue_dark",
     name: "Night",
-    description: "Signature deep slate",
-    swatchBg: "#101923",
-    swatchBubble: "#244D8F",
+    description: "Deep slate & emerald teal",
+    swatchBg: "#0E161A",
+    swatchBubble: "#0B6E69",
   },
   {
     id: "midnight",

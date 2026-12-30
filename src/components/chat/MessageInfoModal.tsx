@@ -4,7 +4,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, CheckCheck, Loader2 } from "lucide-react";
 import { indooDb, type LocalMessage } from "@/db/indooDb";
-import { apiRequest, ApiError } from "@/services/apiClient";
+import { apiRequest, ApiError, isDevLocalSession } from "@/services/apiClient";
+import { getDevContactsList } from "@/services/devLocalData";
 import { userService } from "@/services/userService";
 import { useT } from "@/lib/i18n";
 import { InfoScreen, mediaTimeLabel } from "@/components/chat/info/InfoUi";
@@ -20,7 +21,29 @@ interface Receipt {
 }
 
 /** GET /messages/receipts?clientMessageId=…, names from contacts (then the profile). Read first, newest first. */
-async function loadReceipts(clientMessageId: string): Promise<Receipt[]> {
+async function loadReceipts(clientMessageId: string, createdAt = Date.now(), conversationId?: string): Promise<Receipt[]> {
+  if (isDevLocalSession()) {
+    const chat = conversationId ? await indooDb.chats.get(conversationId).catch(() => undefined) : undefined;
+    if (chat?.kind === "direct" && chat.peerUserId) {
+      return [
+        {
+          userId: chat.peerUserId,
+          status: 2,
+          at: createdAt + 1200,
+          name: chat.title,
+          photoUrl: chat.avatarUrl ?? null,
+        },
+      ];
+    }
+    const contacts = await getDevContactsList();
+    return contacts.slice(0, 2).map((c, idx) => ({
+      userId: c.userId,
+      status: idx === 0 ? 2 : 1,
+      at: createdAt + (idx + 1) * 1500,
+      name: c.displayName,
+      photoUrl: c.avatarUrl,
+    }));
+  }
   const res = await apiRequest<{ receipts?: Array<{ userId: string; status?: number; updatedAt?: number | null }> }>(
     `/messages/receipts?clientMessageId=${encodeURIComponent(clientMessageId)}`,
     { method: "GET" }
@@ -67,7 +90,7 @@ function MessageInfoScreen({ message, onBack }: { message: LocalMessage; onBack:
   useEffect(() => {
     let alive = true;
     setState((s) => (s.kind === "data" ? s : { kind: "loading" }));
-    loadReceipts(clientMessageId)
+    loadReceipts(clientMessageId, message.createdAt, message.conversationId)
       .then((list) => alive && setState({ kind: "data", list }))
       .catch((e) => alive && setState({ kind: "error", notFound: e instanceof ApiError && e.status === 404 }));
     return () => {
@@ -177,7 +200,7 @@ export function MessageInfoModal({ message, onClose }: { message: LocalMessage |
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", damping: 30, stiffness: 300 }}
-            className="fixed right-0 top-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] min-[600px]:w-[420px] min-[600px]:border-l min-[600px]:border-[var(--appbar-border)]"
+            className="fixed right-0 top-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] min-[600px]:w-[min(420px,88vw)] min-[600px]:border-l min-[600px]:border-[var(--appbar-border)]"
           >
             <MessageInfoScreen message={message} onBack={onClose} />
           </motion.aside>

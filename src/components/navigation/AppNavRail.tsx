@@ -80,14 +80,14 @@ export function AppNavRail() {
           <button
             type="button"
             onClick={() => setActiveNavTab("chats")}
-            className="indoo-pressable flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--bg-secondary)] shadow-xs"
+            className="indoo-pressable flex h-11 w-11 items-center justify-center overflow-hidden rounded-[13px] shadow-xs"
             title="IndooChat"
           >
-            <img src="/Indoochat.svg" alt="IndooChat" className="h-7 w-7 object-contain" />
+            <img src="/logo.png" alt="IndooChat" className="h-11 w-11 object-cover" />
           </button>
 
           <div className="mt-1 flex flex-col items-center gap-2">
-            {NAV_ITEMS.map((item) => {
+            {NAV_ITEMS.filter((item) => item.id !== "settings").map((item) => {
               const active = activeNavTab === item.id;
               const label = t(item.labelKey, undefined, item.fallback);
               const badge = badgeFor(item.id);
@@ -162,7 +162,7 @@ export function AppNavRail() {
             >
               <div
                 className={cn(
-                  "relative flex items-center justify-center rounded-full px-4 py-1 transition-colors",
+                  "relative flex items-center justify-center rounded-full px-2.5 py-1 transition-colors min-[380px]:px-4",
                   active && "bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]"
                 )}
               >
@@ -175,7 +175,7 @@ export function AppNavRail() {
               </div>
               <span
                 className={cn(
-                  "text-[10.5px] leading-[1.2]",
+                  "max-w-full truncate px-0.5 text-[10px] min-[380px]:text-[10.5px] leading-[1.2]",
                   active
                     ? "font-semibold text-[var(--nav-active)]"
                     : "font-medium text-[var(--nav-inactive)]"

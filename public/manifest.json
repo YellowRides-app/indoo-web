@@ -4,8 +4,8 @@
   "description": "Production-grade IndooChat Web client with E2EE, live translation, voice notes, and calls",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#090b0f",
-  "theme_color": "#0ea5e9",
+  "background_color": "#073B4C",
+  "theme_color": "#0B6E69",
   "icons": [
     {
       "src": "/logo.png",

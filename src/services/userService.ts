@@ -1,4 +1,18 @@
-import { apiRequest, GATEWAY_BASE_URL } from "@/services/apiClient";
+import { apiRequest, GATEWAY_BASE_URL, isDevLocalSession } from "@/services/apiClient";
+import {
+  getDevBlockedIds,
+  getDevMeProfile,
+  getDevNotificationPrefs,
+  getDevPrivacySettings,
+  getDevUserProfile,
+  pushDevProfileToServer,
+  saveDevMeProfile,
+  saveDevNotificationPrefs,
+  saveDevPrivacySettings,
+  setDevUserBlocked,
+  syncDevProfileFromServer,
+  type DevNotificationPreferences,
+} from "@/services/devLocalData";
 import { useAuthStore } from "@/store/useAuthStore";
 import {
   BackupInitiateResponseSchema,
@@ -18,12 +32,23 @@ import { z } from "zod";
 
 export const userService = {
   async getMe(): Promise<UserProfile> {
+    if (isDevLocalSession()) {
+      const profile = await syncDevProfileFromServer(useAuthStore.getState().user);
+      useAuthStore.getState().setUser(profile);
+      return profile;
+    }
     const profile = await apiRequest("/users/me", { method: "GET" }, UserProfileSchema);
     useAuthStore.getState().setUser(profile);
     return profile;
   },
 
   async updateProfile(displayName: string, about: string): Promise<UserProfile> {
+    if (isDevLocalSession()) {
+      const saved = saveDevMeProfile({ displayName, about }, useAuthStore.getState().user);
+      const synced = await pushDevProfileToServer(saved);
+      useAuthStore.getState().setUser(synced);
+      return synced;
+    }
     const updated = await apiRequest(
       "/users/me",
       {
@@ -44,6 +69,17 @@ export const userService = {
    * to the same key before confirming.
    */
   async uploadAvatar(file: File): Promise<UserProfile> {
+    if (isDevLocalSession()) {
+      const { mediaService } = await import("@/services/mediaService");
+      const uploaded = await mediaService.uploadFile(file, file.name, file.type || "image/jpeg");
+      const saved = saveDevMeProfile(
+        { avatarUrl: uploaded.url, avatarThumbnailUrl: uploaded.url },
+        useAuthStore.getState().user
+      );
+      const synced = await pushDevProfileToServer(saved);
+      useAuthStore.getState().setUser(synced);
+      return synced;
+    }
     const contentType = file.type || "image/jpeg";
     const urlRes = await apiRequest<{ uploadUrl: string; key: string }>(
       `/users/me/avatar-upload-url?contentType=${encodeURIComponent(contentType)}&fileSizeBytes=${file.size}`,
@@ -79,16 +115,24 @@ export const userService = {
 
   /** profile_repository.dart updatePreferredLanguage: PUT /users/language {preferredLang}. */
   async updatePreferredLanguage(preferredLang: string): Promise<void> {
+    if (isDevLocalSession()) {
+      const updated = saveDevMeProfile({ preferredLang }, useAuthStore.getState().user);
+      const synced = await pushDevProfileToServer(updated);
+      useAuthStore.getState().setUser(synced);
+      return;
+    }
     await apiRequest("/users/language", { method: "PUT", body: { preferredLang } });
     const u = useAuthStore.getState().user;
     if (u) useAuthStore.getState().setUser({ ...u, preferredLang });
   },
 
   async getPrivacySettings(): Promise<PrivacySettings> {
+    if (isDevLocalSession()) return getDevPrivacySettings();
     return apiRequest("/users/me/privacy-settings", { method: "GET" }, PrivacySettingsSchema);
   },
 
   async updatePrivacySettings(settings: Partial<PrivacySettings>): Promise<PrivacySettings> {
+    if (isDevLocalSession()) return saveDevPrivacySettings(settings);
     return apiRequest(
       "/users/me/privacy-settings",
       {
@@ -164,18 +208,28 @@ export const userService = {
   },
 
   async blockUser(userId: string) {
+    if (isDevLocalSession()) {
+      setDevUserBlocked(userId, true);
+      return { blocked: true };
+    }
     return apiRequest(`/users/${encodeURIComponent(userId)}/block`, { method: "POST" });
   },
 
   async unblockUser(userId: string) {
+    if (isDevLocalSession()) {
+      setDevUserBlocked(userId, false);
+      return { blocked: false };
+    }
     return apiRequest(`/users/${encodeURIComponent(userId)}/block`, { method: "DELETE" });
   },
 
   async getUserById(userId: string): Promise<UserProfile> {
+    if (isDevLocalSession()) return getDevUserProfile(userId);
     return apiRequest(`/users/${encodeURIComponent(userId)}`, { method: "GET" }, UserProfileSchema);
   },
 
   async getBlockStatus(userId: string): Promise<boolean> {
+    if (isDevLocalSession()) return getDevBlockedIds().includes(userId);
     try {
       const res = await apiRequest<{ blocked?: boolean }>(
         `/users/${encodeURIComponent(userId)}/block-status`,
@@ -193,6 +247,21 @@ export const userService = {
    * Throws when the list itself can't be loaded.
    */
   async listBlockedUsers(opts: { resolveNames?: boolean } = {}): Promise<BlockedUser[]> {
+    if (isDevLocalSession()) {
+      const ids = getDevBlockedIds();
+      return Promise.all(
+        ids.map(async (uid) => {
+          const p = await getDevUserProfile(uid);
+          return {
+            userId: uid,
+            displayName: p.displayName,
+            phone: p.phone,
+            avatarThumbnailUrl: p.avatarThumbnailUrl ?? null,
+            blockedAt: null,
+          };
+        })
+      );
+    }
     const res = await apiRequest<unknown>("/users/me/blocked", { method: "GET" });
     const rows = (Array.isArray(res) ? res : []) as Array<Record<string, unknown>>;
     const list: BlockedUser[] = rows
@@ -231,7 +300,8 @@ export const userService = {
     }
   },
 
-  async getNotificationPreferences(): Promise<NotificationPreferences> {
+  async getNotificationPreferences(): Promise<DevNotificationPreferences> {
+    if (isDevLocalSession()) return getDevNotificationPrefs();
     try {
       return await apiRequest(
         "/users/me/notification-preferences",
@@ -244,8 +314,9 @@ export const userService = {
   },
 
   async updateNotificationPreferences(
-    prefs: NotificationPreferences
-  ): Promise<NotificationPreferences> {
+    prefs: Partial<DevNotificationPreferences> & NotificationPreferences
+  ): Promise<DevNotificationPreferences> {
+    if (isDevLocalSession()) return saveDevNotificationPrefs(prefs);
     return apiRequest(
       "/users/me/notification-preferences",
       { method: "PUT", body: prefs },
@@ -266,10 +337,40 @@ export const userService = {
     });
   },
 
-  async deleteAccount(reason: string, password?: string) {
+  async deleteAccount(reason?: string, password?: string) {
+    if (isDevLocalSession()) {
+      return { ok: true };
+    }
+    const body: Record<string, string> = {};
+    if (reason && reason.trim()) body.reason = reason.trim();
+    if (password && password.trim()) body.password = password.trim();
     return apiRequest("/users/me/account", {
       method: "DELETE",
-      body: { reason, password: password ?? null },
+      body,
+    });
+  },
+
+  async getTwoStepPinEnabled(): Promise<boolean> {
+    if (isDevLocalSession()) return false;
+    try {
+      const res = await apiRequest<{ enabled?: boolean }>("/auth/pin", { method: "GET" });
+      return res?.enabled === true;
+    } catch {
+      return false;
+    }
+  },
+
+  async setTwoStepPin(pin: string, currentPin?: string) {
+    return apiRequest("/auth/pin", {
+      method: "POST",
+      body: currentPin ? { pin, currentPin } : { pin },
+    });
+  },
+
+  async disableTwoStepPin(currentPin: string) {
+    return apiRequest("/auth/pin", {
+      method: "DELETE",
+      body: { currentPin },
     });
   },
 

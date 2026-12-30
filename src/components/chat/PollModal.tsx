@@ -12,7 +12,6 @@ interface PollModalProps {
     question: string;
     options: string[];
     allowMultipleAnswers: boolean;
-    isAnonymous: boolean;
   }) => Promise<void>;
 }
 
@@ -21,7 +20,6 @@ export function PollModal({ open, onOpenChange, onCreatePoll }: PollModalProps) 
   const [question, setQuestion] = useState("");
   const [options, setOptions] = useState(["", ""]);
   const [allowMultipleAnswers, setAllowMultipleAnswers] = useState(false);
-  const [isAnonymous, setIsAnonymous] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,12 +56,10 @@ export function PollModal({ open, onOpenChange, onCreatePoll }: PollModalProps) 
         question: cleanQ,
         options: cleanOpts,
         allowMultipleAnswers,
-        isAnonymous,
       });
       setQuestion("");
       setOptions(["", ""]);
       setAllowMultipleAnswers(false);
-      setIsAnonymous(false);
       onOpenChange(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("web_poll_create_failed", undefined, "Failed to create poll"));
@@ -147,22 +143,13 @@ export function PollModal({ open, onOpenChange, onCreatePoll }: PollModalProps) 
               )}
             </div>
 
-            <div className="space-y-2 rounded-[16px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-3">
+            <div className="rounded-[16px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-3">
               <label className="flex cursor-pointer items-center justify-between text-[13px]">
                 <span>{t("chat_allow_multiple_answers")}</span>
                 <input
                   type="checkbox"
                   checked={allowMultipleAnswers}
                   onChange={(e) => setAllowMultipleAnswers(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--primary)]"
-                />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between text-[13px]">
-                <span>{t("web_poll_anonymous_voting", undefined, "Anonymous voting")}</span>
-                <input
-                  type="checkbox"
-                  checked={isAnonymous}
-                  onChange={(e) => setIsAnonymous(e.target.checked)}
                   className="h-4 w-4 accent-[var(--primary)]"
                 />
               </label>

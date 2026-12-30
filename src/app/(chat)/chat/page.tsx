@@ -14,7 +14,9 @@ import { ChatWindow } from "@/components/chat/ChatWindow";
 import { OfficialChat } from "@/components/official/OfficialChat";
 import { OFFICIAL_ACCOUNT_ID } from "@/services/officialService";
 import { WelcomeScreen } from "@/components/chat/WelcomeScreen";
+import { AppLoading } from "@/components/common/AppLoading";
 import { NewChatModal } from "@/components/chat/NewChatModal";
+import { BroadcastListsModal } from "@/components/chat/BroadcastListsModal";
 import { StarredMessagesModal } from "@/components/chat/StarredMessagesModal";
 import { GlobalSearchModal } from "@/components/chat/GlobalSearchModal";
 import { CallModal } from "@/components/calls/CallModal";
@@ -23,10 +25,8 @@ import { SettingsDrawer } from "@/components/settings/SettingsDrawer";
 import { YouPanel, YouPreferencesPane } from "@/components/sidebar/YouPanel";
 import { AppLockGate } from "@/components/common/AppLockGate";
 import { cn } from "@/lib/utils";
-import { useT } from "@/lib/i18n";
 
 export default function ChatPage() {
-  const t = useT();
   const router = useRouter();
   const accessToken = useAuthStore((s) => s.accessToken);
   const isHydrated = useAuthStore((s) => s.isHydrated);
@@ -34,6 +34,7 @@ export default function ChatPage() {
   const activeNavTab = useChatStore((s) => s.activeNavTab);
   // On phones (<600px) the list shows first; a section opens full screen.
   const toast = useChatStore((s) => s.toast);
+  const hasCallOverlay = useChatStore((s) => Boolean(s.activeCall) && !s.callMinimized);
   const activeCommunityId = useChatStore((s) => s.activeCommunityId);
   const showCommunity = activeNavTab === "community" && !!activeCommunityId && !activeChatId;
   const showSettingsPane = useChatStore((s) => s.settingsPaneOpen);
@@ -71,7 +72,7 @@ export default function ChatPage() {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const st = useChatStore.getState();
       if (!st.activeChatId && !st.activeCommunityId) return;
-      if (st.newChatModalOpen || st.globalSearchModalOpen) return;
+      if (st.newChatModalOpen || st.broadcastModalOpen || st.globalSearchModalOpen) return;
       if (document.querySelector('[role="dialog"], [role="menu"], [role="alertdialog"], [data-radix-popper-content-wrapper]')) return;
       const main = document.querySelector("main");
       const before = main?.innerHTML ?? "";
@@ -95,28 +96,43 @@ export default function ChatPage() {
     }
   }, [isHydrated, accessToken, router]);
 
+  // Keep authenticated users on /chat if they press browser Back/Forward or swipe back
+  // so they never jump onto the /login QR scanner page and back to /chat.
+  useEffect(() => {
+    if (!isHydrated || !accessToken || typeof window === "undefined") return;
+    if (!window.history.state?.indooChatStay) {
+      window.history.pushState({ indooChatStay: true }, "", "/chat");
+    }
+    const onPopState = () => {
+      if (!useAuthStore.getState().accessToken) return;
+      window.history.pushState({ indooChatStay: true }, "", "/chat");
+    };
+    const onPageShow = () => {
+      if (!useAuthStore.getState().accessToken) router.replace("/login");
+    };
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [isHydrated, accessToken, router]);
+
   if (!isHydrated || !accessToken) {
-    return (
-      <div className="flex h-dvh w-screen items-center justify-center bg-[var(--bg-primary)] text-[var(--text-secondary)]">
-        <div className="flex flex-col items-center gap-3">
-          <img src="/Indoochat.svg" alt="IndooChat" className="h-12 w-12 animate-pulse object-contain" />
-          <p className="text-[14px]">{t("web_loading_workspace", undefined, "Loading IndooChat workspace...")}</p>
-        </div>
-      </div>
-    );
+    return <AppLoading />;
   }
 
   return (
-    <div className="flex h-dvh w-screen flex-col min-[600px]:flex-row overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)]">
+    <div className="flex h-dvh w-full flex-col min-[600px]:flex-row overflow-hidden overscroll-x-none bg-[var(--bg-primary)] text-[var(--text-primary)]">
       {/* Desktop/Tablet >= 600px: left NavigationRail renders on left; on < 600px bottom nav renders at bottom when no active chat */}
       <div className="hidden min-[600px]:block h-full shrink-0">
         <AppNavRail />
       </div>
 
-      {/* Left Panel (Chats / Updates / Community / Calls): 300px (>=600), 320px (>=768), 380px (>=1024) */}
+      {/* Left Panel (Chats / Updates / Community / Calls): full mobile, compact tablet, wide desktop */}
       <div
         className={cn(
-          "min-h-0 flex-1 min-[600px]:flex-none min-[600px]:h-full min-[600px]:w-[300px] md:w-[320px] lg:w-[380px] shrink-0",
+          "min-h-0 flex-1 min-[600px]:flex-none min-[600px]:h-full min-[600px]:w-[276px] sm:w-[296px] md:w-[324px] lg:w-[360px] xl:w-[380px] shrink-0",
           activeChatId || showCommunity || (activeNavTab === "settings" && showSettingsPane) ? "hidden min-[600px]:block" : "block"
         )}
       >
@@ -162,6 +178,7 @@ export default function ChatPage() {
       </main>
 
       <NewChatModal />
+      <BroadcastListsModal />
       <StarredMessagesModal />
       <GlobalSearchModal />
       <CallModal />
@@ -170,7 +187,10 @@ export default function ChatPage() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-6 left-1/2 z-[70] -translate-x-1/2 rounded-[24px] bg-[var(--text-primary)] px-4 py-2.5 text-[14px] text-[var(--bg-primary)] shadow-[var(--shadow-modal)]"
+          className={cn(
+            "fixed left-1/2 z-[110] max-w-[calc(100vw-24px)] -translate-x-1/2 truncate rounded-[24px] bg-[var(--text-primary)] px-4 py-2.5 text-center text-[13px] sm:text-[14px] text-[var(--bg-primary)] shadow-[var(--shadow-modal)]",
+            hasCallOverlay ? "top-16" : "bottom-6"
+          )}
         >
           {toast}
         </div>

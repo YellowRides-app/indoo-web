@@ -28,12 +28,18 @@ export const useAuthStore = create<AuthState>()(
       deviceId: typeof window !== "undefined" ? getOrCreateDeviceId() : "web-ssr",
       keepSignedIn: true,
       isHydrated: false,
-      setTokens: (accessToken, refreshToken) =>
+      setTokens: (accessToken, refreshToken) => {
+        if (typeof window !== "undefined") {
+          try {
+            sessionStorage.setItem("indoochat-session-active", "1");
+          } catch {}
+        }
         set((state) => ({
           accessToken,
           refreshToken,
           deviceId: state.deviceId === "web-ssr" ? getOrCreateDeviceId() : state.deviceId,
-        })),
+        }));
+      },
       setUser: (user) => set({ user }),
       setKeepSignedIn: (keepSignedIn) => {
         if (typeof window !== "undefined") {
@@ -62,9 +68,16 @@ export const useAuthStore = create<AuthState>()(
         keepSignedIn: state.keepSignedIn,
       }),
       onRehydrateStorage: () => (state) => {
-        if (state && state.keepSignedIn === false && typeof window !== "undefined") {
+        if (state && typeof window !== "undefined") {
           try {
-            if (!sessionStorage.getItem("indoochat-session-active")) {
+            const hasOngoingCall = Boolean(
+              sessionStorage.getItem("indoochat-active-call") ||
+                sessionStorage.getItem("indoochat-active-group-call")
+            );
+            if (hasOngoingCall && state.accessToken) {
+              // Never log out on a refresh while an active call is being restored.
+              sessionStorage.setItem("indoochat-session-active", "1");
+            } else if (state.keepSignedIn === false && !sessionStorage.getItem("indoochat-session-active")) {
               state.clearAuth();
             }
           } catch {}
