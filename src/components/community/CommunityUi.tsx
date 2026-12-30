@@ -98,12 +98,13 @@ export function CheckboxTile({
 }
 
 /** Material Switch. */
-export function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
       onClick={() => onChange(!checked)}
       className={cn(
         "relative h-[32px] w-[52px] shrink-0 rounded-full border-2 transition-colors",
@@ -172,6 +173,7 @@ export function LabeledField({
         </span>
         {multiline ? (
           <textarea
+            aria-label={label}
             value={value}
             maxLength={maxLength}
             rows={lines}
@@ -185,6 +187,7 @@ export function LabeledField({
           />
         ) : (
           <input
+            aria-label={label}
             value={value}
             maxLength={maxLength}
             disabled={disabled}

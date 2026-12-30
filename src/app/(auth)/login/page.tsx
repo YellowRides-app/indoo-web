@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { useForm } from "react-hook-form";
@@ -23,6 +23,7 @@ import { syncDevProfileFromServer } from "@/services/devLocalData";
 import { indooDb } from "@/db/indooDb";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/services/apiClient";
+import type { OtpVerifyResponse } from "@/types/api";
 import { ThemeToggle } from "@/components/common/ThemeToggle";
 import { AppLoading } from "@/components/common/AppLoading";
 import { useT } from "@/lib/i18n";
@@ -89,7 +90,7 @@ export default function LoginPage() {
   const setKeepSignedIn = useAuthStore((s) => s.setKeepSignedIn);
 
   const [mode, setMode] = useState<"qr" | "phone">("qr");
-  const [step, setStep] = useState<"phone" | "otp" | "profile">("phone");
+  const [step, setStep] = useState<"phone" | "otp" | "pin" | "profile">("phone");
   const [fullPhone, setFullPhone] = useState("");
   const [cooldown, setCooldown] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -104,6 +105,9 @@ export default function LoginPage() {
   // Short welcome after the phone approved the link, before the dashboard opens.
   const [linkWelcome, setLinkWelcome] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Two-step verification: set when the account asks for its PIN after the SMS code.
+  const [pinToken, setPinToken] = useState("");
+  const [pin, setPin] = useState("");
 
   const phoneForm = useForm<PhoneFormValues>({
     resolver: zodResolver(phoneSchema),
@@ -270,14 +274,44 @@ export default function LoginPage() {
     setErrorMsg(null);
     try {
       const res = await authService.verifyOtp(fullPhone, values.otp);
-      const user = useAuthStore.getState().user;
-      if (res.isNewUser || !user?.isProfileComplete) {
-        setStep("profile");
-      } else {
-        router.replace("/chat");
+      if (res.pinRequired && res.pinToken) {
+        setPinToken(res.pinToken);
+        setPin("");
+        setInfoMsg(null);
+        setStep("pin");
+        return;
       }
+      finishLogin(res);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : t("auth_otp_incorrect"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finishLogin = (res: OtpVerifyResponse) => {
+    // Without tokens nothing after this can work, so never move on to the profile step.
+    if (!res.accessToken) throw new ApiError(t("two_step_failed"));
+    const user = useAuthStore.getState().user;
+    if (res.isNewUser || !user?.isProfileComplete) {
+      setStep("profile");
+    } else {
+      router.replace("/chat");
+    }
+  };
+
+  const onVerifyPin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (pin.length !== 6 || busy) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      finishLogin(await authService.verifyPin(pinToken, pin));
+    } catch (err) {
+      setPin("");
+      setErrorMsg(err instanceof ApiError ? err.message : t("two_step_failed"));
+      // The PIN step lasts a few minutes; after that the number must be verified again.
+      if (err instanceof ApiError && err.message.startsWith("PIN step expired")) setStep("phone");
     } finally {
       setBusy(false);
     }
@@ -505,10 +539,10 @@ export default function LoginPage() {
                 </option>
               ))}
             </select>
-            <span>{APP_LOCALES.find((l) => l.code === (appLang || "en").split(/[-_]/)[0])?.nativeName ?? "English"}</span>
+            <span className="truncate max-[379px]:max-w-[64px]">{APP_LOCALES.find((l) => l.code === (appLang || "en").split(/[-_]/)[0])?.nativeName ?? "English"}</span>
             <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-[var(--text-secondary)]" />
           </label>
-          <ThemeToggle variant="pill" />
+          <ThemeToggle variant="pill" className="shrink-0 max-[379px]:px-[10px] max-[379px]:[&>span]:hidden" />
         </div>
       </header>
 
@@ -570,7 +604,7 @@ export default function LoginPage() {
           {/* Right Panel: Live QR or Phone+OTP Form */}
           <div className={mode === "qr" ? "flex shrink-0 flex-col items-center md:w-[300px]" : "flex w-full flex-col"}>
             {errorMsg && (
-              <div className="mb-4 w-full max-w-sm rounded-[16px] border border-[#FF3B30]/30 bg-[#FF3B30]/10 px-4 py-2.5 text-[13px] text-[#FF3B30]">
+              <div className="mb-4 w-full max-w-sm rounded-[16px] border border-[#FF3B30]/30 bg-[#FF3B30]/10 px-4 py-2.5 text-[13px] text-[var(--error)]">
                 {errorMsg}
               </div>
             )}
@@ -608,7 +642,7 @@ export default function LoginPage() {
                             <button
                               type="button"
                               onClick={loadQrCode}
-                              className="indoo-pressable flex h-[104px] w-[104px] flex-col items-center justify-center gap-1.5 rounded-full bg-[#073B4C] px-3 text-center text-[11px] font-medium leading-tight text-white shadow-md"
+                              className="indoo-pressable flex h-[104px] w-[104px] flex-col items-center justify-center gap-1.5 rounded-full bg-[#0B6E69] px-3 text-center text-[11px] font-medium leading-tight text-white shadow-md"
                             >
                               <RefreshCw className="h-6 w-6" />
                               {t("web_qr_reload", undefined, "Click to reload QR code")}
@@ -641,7 +675,7 @@ export default function LoginPage() {
                     <button
                       type="button"
                       onClick={loadQrCode}
-                      className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] hover:opacity-80"
+                      className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] hover:opacity-80 pointer-coarse:py-2"
                     >
                       <RefreshCw className="h-3 w-3" />
                       {t("web_refresh", undefined, "Refresh")}
@@ -665,6 +699,7 @@ export default function LoginPage() {
                         </label>
                         <div className="relative">
                         <select
+                          aria-label={t("auth_phone_select_country")}
                           {...phoneForm.register("countryCode")}
                           className="w-full cursor-pointer appearance-none rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] py-3 pl-4 pr-11 text-[15px] text-[var(--text-primary)] outline-none transition focus:border-2 focus:border-[var(--primary)]"
                         >
@@ -694,7 +729,7 @@ export default function LoginPage() {
                           />
                         </div>
                         {phoneForm.formState.errors.phoneNumber && (
-                          <p className="mt-1 text-[12px] text-[#FF3B30]">
+                          <p className="mt-1 text-[12px] text-[var(--error)]">
                             {(() => {
                               const k = phoneForm.formState.errors.phoneNumber.message ?? "";
                               return t(k, undefined, VALIDATION_FALLBACKS[k]);
@@ -722,7 +757,7 @@ export default function LoginPage() {
                           setStep("phone");
                           setErrorMsg(null);
                         }}
-                        className="inline-flex items-center gap-1.5 text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        className="inline-flex items-center gap-1.5 pointer-coarse:py-2.5 text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         <ArrowLeft className="h-3.5 w-3.5" />
                         {t("web_change_phone", { phone: fullPhone }, "Change {phone}")}
@@ -741,7 +776,7 @@ export default function LoginPage() {
                           className="w-full rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 py-3.5 text-center text-xl font-semibold tracking-[0.5em] text-[var(--text-primary)] placeholder:tracking-normal placeholder:text-[var(--input-placeholder)] outline-none focus:border-2 focus:border-[var(--primary)]"
                         />
                         {otpForm.formState.errors.otp && (
-                          <p className="mt-1 text-[12px] text-[#FF3B30]">
+                          <p className="mt-1 text-[12px] text-[var(--error)]">
                             {(() => {
                             const k = otpForm.formState.errors.otp.message ?? "";
                             return t(k, undefined, VALIDATION_FALLBACKS[k]);
@@ -773,6 +808,40 @@ export default function LoginPage() {
                     </form>
                   )}
 
+                  {step === "pin" && (
+                    <form onSubmit={onVerifyPin} className="space-y-4">
+                      <div>
+                        <h2 className="text-[17px] font-semibold text-[var(--text-primary)]">{t("two_step_title")}</h2>
+                        <label htmlFor="two-step-pin" className="mt-1 block text-[13px] text-[var(--text-secondary)]">
+                          {t("two_step_enter_pin")}
+                        </label>
+                      </div>
+                      <input
+                        id="two-step-pin"
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        autoFocus
+                        maxLength={6}
+                        placeholder="••••••"
+                        value={pin}
+                        onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                        className="w-full rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 py-3.5 text-center text-xl font-semibold tracking-[0.5em] text-[var(--text-primary)] placeholder:tracking-normal placeholder:text-[var(--input-placeholder)] outline-none focus:border-2 focus:border-[var(--primary)]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy || pin.length !== 6}
+                        className="indoo-pressable flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[24px] bg-[var(--primary)] px-6 text-[15px] font-semibold text-[var(--on-primary)] shadow-sm hover:opacity-95 disabled:opacity-50"
+                      >
+                        {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                        {t("two_step_next")}
+                      </button>
+                      <p className="text-[13px] text-[var(--text-secondary)]">
+                        {t("web_two_step_forgot", undefined, "Forgot your PIN? Change or reset it in the IndooChat phone app.")}
+                      </p>
+                    </form>
+                  )}
+
                   {step === "profile" && (
                     <form onSubmit={profileForm.handleSubmit(onProfileSubmit)} className="space-y-4">
                       <div>
@@ -793,7 +862,7 @@ export default function LoginPage() {
                           className="w-full rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 py-3 text-[15px] text-[var(--text-primary)] outline-none focus:border-2 focus:border-[var(--primary)]"
                         />
                         {profileForm.formState.errors.displayName && (
-                          <p className="mt-1 text-[12px] text-[#FF3B30]">
+                          <p className="mt-1 text-[12px] text-[var(--error)]">
                             {t(profileForm.formState.errors.displayName.message ?? "")}
                           </p>
                         )}
@@ -886,7 +955,7 @@ export default function LoginPage() {
           href="https://www.indoochat.com/terms"
           target="_blank"
           rel="noreferrer"
-          className="text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          className="inline-block text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] pointer-coarse:py-3"
         >
           {t("web_terms_privacy", undefined, "Terms & Privacy Policy")}
         </a>

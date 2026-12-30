@@ -95,7 +95,7 @@ export function AppLockGate() {
           className="w-full rounded-[20px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 py-3 text-center text-[18px] font-bold tracking-[0.4em] outline-none focus:border-2 focus:border-[var(--primary)]"
         />
 
-        {error && <p className="text-[12px] font-medium text-[#FF3B30]">{error}</p>}
+        {error && <p className="text-[12px] font-medium text-[var(--error)]">{error}</p>}
 
         <button
           type="button"

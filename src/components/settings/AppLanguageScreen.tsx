@@ -80,13 +80,13 @@ export function AppLanguageScreen() {
                     <span className={cn("block text-[15px]", selected ? "font-bold text-[var(--primary)]" : "font-semibold text-[var(--text-primary)]")}>
                       {lang.nativeName}
                     </span>
-                    <span className="mt-0.5 block text-[12px] font-medium tracking-[0.5px] text-[color-mix(in_srgb,var(--text-secondary)_60%,transparent)]">
+                    <span className="mt-0.5 block text-[12px] font-medium tracking-[0.5px] text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">
                       {lang.englishName.toUpperCase()}
                     </span>
                   </span>
                   {selected && (
                     <span className="rounded-full bg-[var(--primary)] p-1">
-                      <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />
+                      <Check className="h-3.5 w-3.5 text-[var(--on-primary)]" strokeWidth={3} />
                     </span>
                   )}
                 </button>

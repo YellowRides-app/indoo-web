@@ -139,7 +139,7 @@ export function GroupEditScreen({
       }
     >
       <div className="flex flex-col items-center px-4 pb-8 pt-3">
-        <button type="button" onClick={() => !saving && setPhotoSheet(true)} className="relative transition-transform active:scale-[0.96]">
+        <button aria-label={t("web_a11y_change_photo", undefined, "Change photo")} type="button" onClick={() => !saving && setPhotoSheet(true)} className="relative transition-transform active:scale-[0.96]">
           <GroupAvatar url={avatarUrl} size={112} ring />
           <span
             className="absolute bottom-0 right-0 rounded-full bg-[var(--primary)] p-2.5"

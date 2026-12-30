@@ -25,19 +25,9 @@ import { getDevSubscription } from "@/services/devLocalData";
 import { Avatar } from "@/components/common/Avatar";
 import { DpViewerModal } from "@/components/common/DpViewerModal";
 import { requestEditProfile } from "@/components/settings/ProfileEditScreen";
+import { money, type SubscriptionStatus } from "@/components/settings/SubscriptionScreen";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-
-/** GET /api/v1/subscription (same shape the phone reads). */
-interface SubscriptionStatus {
-  active: boolean;
-  charLimit: number;
-  charsUsed: number;
-  periodEnd?: string | null;
-  available?: boolean;
-  price?: string | null;
-  currency?: string | null;
-}
 
 /** "+918929071632" → "+91 89290 71632" (Indian numbers, as the phone shows them). */
 function formatPhone(raw?: string | null): string {
@@ -158,7 +148,7 @@ export function YouPanel() {
               <span className="block truncate text-[15px] font-bold text-[var(--text-primary)]">
                 {t(it.titleKey, undefined, it.titleFallback)}
               </span>
-              <span className="mt-0.5 block truncate text-[14px] text-[color-mix(in_srgb,var(--text-secondary)_70%,transparent)]">
+              <span className="mt-0.5 block truncate text-[14px] text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">
                 {t(it.subKey, undefined, it.subFallback)}
               </span>
             </span>
@@ -288,8 +278,8 @@ export function YouPanel() {
           <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
             {plan?.active
               ? `${t("profile_plan_used", { used: plan.charsUsed.toLocaleString() })}${daysLeft == null ? "" : ` · ${t("profile_plan_days_left", { count: daysLeft })}`}`
-              : plan?.price
-                ? t("profile_plan_offer", { price: `₹${plan.price}` })
+              : plan?.available && plan.price
+                ? t("profile_plan_offer", { price: money(plan) })
                 : t("plan_tagline")}
           </p>
           <div className="mt-3 flex gap-2">
@@ -342,7 +332,7 @@ export function YouPanel() {
                     await authService.logout();
                     router.replace("/login");
                   }}
-                  className="flex-1 rounded-[24px] bg-[var(--error)] py-2 text-[14px] font-semibold text-white"
+                  className="flex-1 rounded-[24px] bg-[var(--error-fill)] py-2 text-[14px] font-semibold text-white"
                 >
                   {t("profile_logout")}
                 </button>
@@ -352,7 +342,7 @@ export function YouPanel() {
             <button
               type="button"
               onClick={() => setConfirmLogout(true)}
-              className="indoo-pressable mx-auto flex items-center gap-2 text-[15px] font-semibold text-[var(--error)]"
+              className="indoo-pressable mx-auto flex items-center gap-2 pointer-coarse:px-4 pointer-coarse:py-2.5 text-[15px] font-semibold text-[var(--error)]"
             >
               <Logout size={20} color="var(--error)" />
               {t("profile_logout")}

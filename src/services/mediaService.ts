@@ -127,6 +127,22 @@ function inferMimeFromFilename(filename: string, rawMime?: string): string {
   return EXT_MIME_MAP[ext] || "application/octet-stream";
 }
 
+/** Resolves once the server's safety scan approves the upload; throws otherwise. */
+async function waitForModeration(mediaId: string): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 2000));
+    // One failed check (network blip) is not a verdict; ask again.
+    const res = await apiRequest<{ status?: string }>(
+      `/media/${encodeURIComponent(mediaId)}/moderation`
+    ).catch(() => null);
+    if (res?.status === "approved" || res?.status === "legacy") return;
+    if (res?.status === "rejected") {
+      throw new Error("This media cannot be shared under our safety policy.");
+    }
+  }
+  throw new Error("Media is still under safety review. Try again later.");
+}
+
 export const mediaService = {
   async uploadFile(
     rawFile: Blob,
@@ -188,6 +204,7 @@ export const mediaService = {
 
     // Strategy 1: Direct multipart upload via Gateway -> Cloudflare R2 (/media/upload-direct)
     // Avoids browser PUT CORS restrictions on R2 while storing directly in Cloudflare R2.
+    let uploadedId: string | undefined;
     try {
       const formData = new FormData();
       formData.append("mimeType", resolvedMime);
@@ -204,30 +221,23 @@ export const mediaService = {
         MediaDirectUploadResponseSchema
       );
 
-      const mediaId = direct.mediaId || direct.id || generateUuid();
-      if (direct.mediaId || direct.id) {
-        await apiRequest(`/media/${encodeURIComponent(mediaId)}/complete`, {
-          method: "POST",
-        }).catch(() => undefined);
-      }
-
-      const resolvedUrl =
-        direct.downloadUrl ||
-        direct.url ||
-        (await this.getDownloadUrl(mediaId));
-
-      if (resolvedUrl) {
-        return {
-          mediaId,
-          key: direct.key || null,
-          url: resolvedUrl,
-          mimeType: resolvedMime,
-          filename,
-          fileSize: file.size,
-        };
-      }
+      uploadedId = direct.mediaId || direct.id;
     } catch {
       // Fall through to presigned R2 upload URL or local media relay
+    }
+    if (uploadedId) {
+      // The file is stored but stays unreadable (404) until its safety scan
+      // passes. Wait like the phone (media_uploader.dart), then share the stable
+      // link: signed download links expire after an hour.
+      await waitForModeration(uploadedId);
+      return {
+        mediaId: uploadedId,
+        key: null,
+        url: `${GATEWAY_BASE_URL}/media/${encodeURIComponent(uploadedId)}/file`,
+        mimeType: resolvedMime,
+        filename,
+        fileSize: file.size,
+      };
     }
 
     // Strategy 2: Presigned R2 upload URL + confirm (/media/messages/upload-url)

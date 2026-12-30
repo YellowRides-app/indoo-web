@@ -13,8 +13,13 @@ export interface ThemeCollection {
   canvas: string;
 }
 
+/** The brand theme. Its colours live in globals.css, like Signature Blue's. */
+export const DEFAULT_COLLECTION = "indoo";
+const CSS_COLLECTIONS: readonly string[] = [DEFAULT_COLLECTION, "serene_blue"];
+
 export const THEME_CATALOG: readonly ThemeCollection[] = [
-  { id: "serene_blue", name: "Indoo Emerald", ink: "#0B6E69", glow: "#F4A62A", canvas: "#E8EEF0" },
+  { id: "indoo", name: "IndooChat", ink: "#0B6E69", glow: "#5CC4BA", canvas: "#E8EEF0" },
+  { id: "serene_blue", name: "Signature Blue", ink: "#245EDB", glow: "#8AB4FF", canvas: "#EFF3F8" },
   { id: "emerald", name: "Emerald", ink: "#087354", glow: "#65DBB3", canvas: "#EDF7F2" },
   { id: "violet", name: "Violet", ink: "#6D38C5", glow: "#C6A3FF", canvas: "#F4EFFB" },
   { id: "rose", name: "Rose", ink: "#B62E61", glow: "#FFA1C2", canvas: "#FCF0F5" },
@@ -38,9 +43,9 @@ export const DARK_PRESETS: ReadonlyArray<{
   {
     id: "serene_blue_dark",
     name: "Night",
-    description: "Deep slate & emerald teal",
+    description: "Signature deep slate",
     swatchBg: "#0E161A",
-    swatchBubble: "#0B6E69",
+    swatchBubble: "#134E4A",
   },
   {
     id: "midnight",
@@ -166,14 +171,13 @@ function applyCollectionVars(
   }
 
   const baseThemeAttr = dark ? "serene_blue_dark" : "serene_blue";
+  const row = THEME_CATALOG.find((c) => c.id === collectionId) ?? THEME_CATALOG[0];
   root.dataset.theme = baseThemeAttr;
-  root.dataset.collection = collectionId;
+  root.dataset.collection = row.id;
   root.dataset.darkPreset = dark ? darkPreset : "light";
   root.classList.remove("light", "dark");
   root.classList.add(dark ? "dark" : "light");
   root.style.colorScheme = dark ? "dark" : "light";
-
-  const row = THEME_CATALOG.find((c) => c.id === collectionId) ?? THEME_CATALOG[0];
 
   // Apply Midnight / AMOLED dark surface presets if active
   if (dark && darkPreset === "midnight") {
@@ -207,7 +211,7 @@ function applyCollectionVars(
     root.style.setProperty("--on-primary", onP);
     root.style.setProperty("--send-btn-icon", onP);
     root.style.setProperty("--unread-text", onP);
-    if (collectionId === "serene_blue") return;
+    if (CSS_COLLECTIONS.includes(row.id)) return;
   } else if (dark && darkPreset === "amoled") {
     root.style.setProperty("--bg-primary", "#0A0A0A");
     root.style.setProperty("--appbar-bg", "#0A0A0A");
@@ -238,10 +242,10 @@ function applyCollectionVars(
     root.style.setProperty("--on-primary", onP);
     root.style.setProperty("--send-btn-icon", onP);
     root.style.setProperty("--unread-text", onP);
-    if (collectionId === "serene_blue") return;
+    if (CSS_COLLECTIONS.includes(row.id)) return;
   }
 
-  if (row.id === "serene_blue") {
+  if (CSS_COLLECTIONS.includes(row.id)) {
     return;
   }
 
@@ -266,7 +270,7 @@ function applyCollectionVars(
   root.style.setProperty("--on-primary", onPrimary);
   root.style.setProperty("--send-btn-icon", onPrimary);
   root.style.setProperty("--unread-text", onPrimary);
-  root.style.setProperty("--nav-badge-bg", dark ? brand : "#FF3B30");
+  root.style.setProperty("--nav-badge-bg", dark ? brand : "#CF2318");
   root.style.setProperty("--nav-badge-text", dark ? onPrimary : "#FFFFFF");
   root.style.setProperty("--promo-bg", brand);
 

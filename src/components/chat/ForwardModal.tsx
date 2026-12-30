@@ -110,7 +110,7 @@ export function ForwardModal({
                   : `Pick up to ${dynamicLimit} ${dynamicLimit === 1 ? "chat" : "chats"}`}
               </p>
             </div>
-            <button
+            <button aria-label={t("common_close", undefined, "Close")}
               type="button"
               onClick={close}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-secondary)] text-[var(--text-secondary)]"
@@ -135,7 +135,7 @@ export function ForwardModal({
               className="h-11 flex-1 bg-transparent text-[15px] outline-none placeholder:text-[var(--text-tertiary)]"
             />
             {query && (
-              <button type="button" onClick={() => setQuery("")} className="text-[var(--text-tertiary)]">
+              <button aria-label={t("web_a11y_clear_search", undefined, "Clear search")} type="button" onClick={() => setQuery("")} className="text-[var(--text-tertiary)]">
                 <XCircle className="h-[18px] w-[18px] fill-current text-[var(--bg-secondary)]" />
               </button>
             )}
@@ -210,7 +210,7 @@ export function ForwardModal({
               onClick={forward}
               className={cn(
                 "flex h-[52px] w-full items-center justify-center gap-2 rounded-[16px] text-[16px] font-bold",
-                enabled ? "bg-[var(--primary)] text-white" : "bg-[var(--bg-secondary)] text-[var(--text-tertiary)]"
+                enabled ? "bg-[var(--primary)] text-[var(--on-primary)]" : "bg-[var(--bg-secondary)] text-[var(--text-tertiary)]"
               )}
             >
               {sending ? (
