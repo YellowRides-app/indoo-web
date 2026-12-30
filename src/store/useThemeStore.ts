@@ -3,7 +3,6 @@
 import { create } from "zustand";
 import {
   applyCollection,
-  DEFAULT_COLLECTION,
   resolveIsDark,
   type BrightnessMode,
   type DarkPreset,
@@ -15,10 +14,6 @@ const THEME_STORAGE_KEY = "indoochat-theme";
 const COLLECTION_STORAGE_KEY = "indoochat-theme-collection";
 const BRIGHTNESS_STORAGE_KEY = "indoochat-brightness-mode";
 const DARK_PRESET_STORAGE_KEY = "indoochat-dark-preset";
-// Set once this browser has moved to the IndooChat default. The old default
-// (Signature Blue) was saved on every load, chosen or not, so a saved
-// "serene_blue" without this mark counts as "never chosen".
-const BRAND_DEFAULT_KEY = "indoochat-brand-default";
 
 interface ThemeState {
   theme: AppTheme;
@@ -55,7 +50,7 @@ let systemMediaListenerAttached = false;
 export const useThemeStore = create<ThemeState>((set, get) => ({
   theme: "light",
   brightnessMode: "light",
-  collectionId: DEFAULT_COLLECTION,
+  collectionId: "serene_blue",
   darkPreset: "serene_blue_dark",
 
   setTheme: (theme) => {
@@ -90,7 +85,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
 
   hydrateTheme: () => {
-    let collectionId = DEFAULT_COLLECTION;
+    let collectionId = "serene_blue";
     let brightnessMode: BrightnessMode = "light";
     let darkPreset: DarkPreset = "serene_blue_dark";
 
@@ -101,11 +96,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
         const storedPreset = localStorage.getItem(DARK_PRESET_STORAGE_KEY);
         const legacyTheme = localStorage.getItem(THEME_STORAGE_KEY);
 
-        const movedToBrand = localStorage.getItem(BRAND_DEFAULT_KEY) === "1";
-        if (storedCollection && (movedToBrand || storedCollection !== "serene_blue")) {
-          collectionId = storedCollection;
-        }
-        localStorage.setItem(BRAND_DEFAULT_KEY, "1");
+        if (storedCollection) collectionId = storedCollection;
         if (
           storedBrightness === "light" ||
           storedBrightness === "dark" ||

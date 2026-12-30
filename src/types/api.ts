@@ -39,9 +39,6 @@ export const OtpVerifyResponseSchema = z.object({
   expiresIn: z.number().nullable().optional(),
   isNewUser: z.boolean().nullable().optional(),
   devOtp: z.string().nullable().optional(),
-  /** Two-step verification is on: no tokens yet, send the PIN with pinToken. */
-  pinRequired: z.boolean().nullable().optional(),
-  pinToken: z.string().nullable().optional(),
 });
 
 export type OtpVerifyResponse = z.infer<typeof OtpVerifyResponseSchema>;

@@ -183,7 +183,6 @@ export function VoiceNotePlayer({ src, durationSecs = 0, isOwn = false, color, o
         {/* Slider: track 3px, thumb radius 5 (voice_audio_player.dart SliderTheme) */}
         <div
           role="slider"
-          aria-label={t("web_a11y_voice_position", undefined, "Voice message position")}
           tabIndex={0}
           aria-valuemin={0}
           aria-valuemax={Math.round(max)}

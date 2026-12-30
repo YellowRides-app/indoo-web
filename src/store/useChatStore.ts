@@ -6,7 +6,7 @@ import { DEFAULT_EN_STRINGS, i18nService } from "@/services/i18nService";
 
 export type ChatFilterTab = "all" | "unread" | "favourites" | "groups";
 export type WsConnectionStatus = "disconnected" | "connecting" | "reconnecting" | "connected";
-export type PrivacyMode = "private" | "smart";
+export type PrivacyMode = "private" | "on_demand" | "smart";
 export type EnginePriority = "auto" | "indictrans2" | "google";
 export interface CustomChatList {
   id: string;
@@ -121,8 +121,6 @@ interface ChatUiState {
   deliveryPulse: boolean;
   wallpaperPreset: WallpaperPreset;
   wallpaperDimming: number;
-  appLockPin: string | null;
-  appLocked: boolean;
   pollVersions: Record<string, number>;
   privacyMode: PrivacyMode;
   showOriginalDefault: boolean;
@@ -176,8 +174,6 @@ interface ChatUiState {
   setDeliveryPulse: (enabled: boolean) => void;
   setWallpaperPreset: (preset: WallpaperPreset) => void;
   setWallpaperDimming: (dimming: number) => void;
-  setAppLockPin: (pin: string | null) => void;
-  setAppLocked: (locked: boolean) => void;
   bumpPollVersion: (pollId: string) => void;
   hydrateTranslationPrefs: () => void;
   setPrivacyMode: (mode: PrivacyMode) => void;
@@ -245,8 +241,6 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
   deliveryPulse: true,
   wallpaperPreset: "dots",
   wallpaperDimming: 0,
-  appLockPin: null,
-  appLocked: false,
   pollVersions: {},
   privacyMode: "private",
   showOriginalDefault: false,
@@ -399,34 +393,6 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
     }
     set({ wallpaperDimming });
   },
-  setAppLockPin: (appLockPin) => {
-    if (typeof window !== "undefined") {
-      try {
-        if (appLockPin) {
-          localStorage.setItem("indoochat-app-lock-pin", appLockPin);
-        } else {
-          localStorage.removeItem("indoochat-app-lock-pin");
-        }
-      } catch {}
-    }
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.removeItem("indoochat-app-locked");
-        localStorage.removeItem("indoochat-app-away-since");
-      } catch {}
-    }
-    set({ appLockPin, appLocked: false });
-  },
-  setAppLocked: (appLocked) => {
-    if (typeof window !== "undefined") {
-      try {
-        // Kept across reloads so a reload can't skip the lock screen.
-        if (appLocked) localStorage.setItem("indoochat-app-locked", "1");
-        else localStorage.removeItem("indoochat-app-locked");
-      } catch {}
-    }
-    set({ appLocked });
-  },
   bumpPollVersion: (pollId) =>
     set((state) => ({
       pollVersions: { ...state.pollVersions, [pollId]: (state.pollVersions[pollId] ?? 0) + 1 },
@@ -440,7 +406,9 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
       const pulse = localStorage.getItem("indoochat-delivery-pulse");
       const wp = localStorage.getItem("indoochat-wallpaper-preset") as WallpaperPreset | null;
       const wpDim = localStorage.getItem("indoochat-wallpaper-dimming");
-      const pin = localStorage.getItem("indoochat-app-lock-pin");
+      localStorage.removeItem("indoochat-app-lock-pin");
+      localStorage.removeItem("indoochat-app-locked");
+      localStorage.removeItem("indoochat-app-away-since");
       const pMode = localStorage.getItem("indoochat-privacy-mode") as PrivacyMode | null;
       const showOrig = localStorage.getItem("indoochat-show-original");
       const tone = localStorage.getItem("indoochat-smart-tone");
@@ -464,11 +432,8 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
       };
 
       const resolvedMode: PrivacyMode =
-        // "on_demand" from older versions worked like Private.
-        pMode
-          ? pMode === "smart"
-            ? "smart"
-            : "private"
+        pMode === "smart" || pMode === "private"
+          ? pMode
           : auto === "1"
             ? "smart"
             : "private";
@@ -481,7 +446,6 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
         ...(pulse !== null ? { deliveryPulse: pulse === "1" } : {}),
         ...(wp ? { wallpaperPreset: wp } : {}),
         ...(wpDim !== null ? { wallpaperDimming: Number(wpDim) || 0 } : {}),
-        appLockPin: pin || null,
         ...(showOrig !== null ? { showOriginalDefault: showOrig === "1" } : {}),
         ...(tone !== null ? { smartToneMatching: tone === "1" } : {}),
         ...(eng ? { enginePriority: eng } : {}),

@@ -134,7 +134,7 @@ export function NewCallPicker({ onClose }: { onClose: () => void }) {
               </div>
             )}
             {searching && <Dialog.Title className="sr-only">New call</Dialog.Title>}
-            <button aria-label={searching ? t("common_close", undefined, "Close") : t("chat_action_search", undefined, "Search")}
+            <button
               type="button"
               onClick={() => {
                 setSearching((v) => !v);
@@ -144,7 +144,7 @@ export function NewCallPicker({ onClose }: { onClose: () => void }) {
             >
               {searching ? <X className="h-5 w-5" /> : <SearchNormal size={20} color="var(--text-primary)" />}
             </button>
-            <button aria-label={t("web_refresh", undefined, "Refresh")}
+            <button
               type="button"
               onClick={() => void load()}
               className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-[var(--chatlist-active)]"

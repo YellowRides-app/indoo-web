@@ -51,7 +51,7 @@ export function SafetyNumberDialog({
           <div className="flex items-center gap-3">
             <ShieldTick size={24} color="var(--primary)" />
             <Dialog.Title className="flex-1 text-[17px] font-semibold">{t("chat_verify_safety_number")}</Dialog.Title>
-            <button type="button" onClick={onClose} aria-label="Close" className="text-[var(--text-primary)] pointer-coarse:-m-2.5 pointer-coarse:p-2.5">
+            <button type="button" onClick={onClose} aria-label="Close" className="text-[var(--text-primary)]">
               <X className="h-5 w-5" />
             </button>
           </div>

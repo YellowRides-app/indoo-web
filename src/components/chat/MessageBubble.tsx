@@ -397,7 +397,7 @@ export function MessageBubble({
       return;
     }
 
-    // §8.2 PrivacyMode: Private requires per-message consent before sending to cloud
+    // §8.2 PrivacyMode: Private & On-demand require per-message consent before sending to cloud
     if (explicitUserTap && privacyMode !== "smart") {
       setConsentPendingLang(targetLang);
       return;
@@ -457,7 +457,7 @@ export function MessageBubble({
             const ok = await chatService.retryFailedMessage(message).catch(() => false);
             if (!ok) useChatStore.getState().showToast(t("web_message_failed_to_send", undefined, "Message failed to send"));
           }}
-          className="inline-flex items-center rounded-full text-[var(--error)] hover:scale-110"
+          className="inline-flex items-center rounded-full text-[#FF3B30] hover:scale-110"
         >
           <AlertCircle className="h-3.5 w-3.5" />
         </button>
@@ -483,7 +483,7 @@ export function MessageBubble({
   const renderContent = () => {
     if (message.isDeleted) {
       return (
-        <p className="py-0.5 text-xs italic opacity-80">
+        <p className="py-0.5 text-xs italic text-slate-500 dark:text-slate-400">
           🚫 {t("web_message_deleted", undefined, "This message was deleted")}
         </p>
       );
@@ -641,9 +641,9 @@ export function MessageBubble({
     // §7.3 / §16 Blocked media safety overlay
     if (meta?.blockedMedia && (message.contentType === "image" || message.contentType === "video")) {
       return (
-        <div className="flex min-w-[210px] max-w-[260px] flex-col items-center justify-center gap-1.5 rounded-[14px] border border-[var(--error)]/35 bg-[var(--error)]/10 p-4 text-center">
-          <ShieldAlert className="h-6 w-6 text-[var(--error)]" />
-          <p className="text-[13px] font-semibold text-[var(--error)]">{t("web_message_image_blocked", undefined, "This image was blocked")}</p>
+        <div className="flex w-full max-w-[260px] flex-col items-center justify-center gap-1.5 rounded-[14px] border border-[#FF3B30]/35 bg-[#FF3B30]/10 p-4 text-center">
+          <ShieldAlert className="h-6 w-6 text-[#FF3B30]" />
+          <p className="text-[13px] font-semibold text-[#FF3B30]">{t("web_message_image_blocked", undefined, "This image was blocked")}</p>
           <p className="text-[11px] opacity-80">{t("web_message_hidden_by_moderation", undefined, "Hidden by IndooChat safety moderation.")}</p>
         </div>
       );
@@ -1052,7 +1052,7 @@ export function MessageBubble({
           </a>
         )}
 
-        {/* §8.2 Privacy Mode Consent Prompt (Private) */}
+        {/* §8.2 Privacy Mode Consent Prompt (Private / On-demand) */}
         {consentPendingLang && (
           <div className="rounded-[12px] border border-[var(--pill-border)] bg-[var(--pill-bg)] p-2.5 text-[12px] text-[var(--pill-text)]">
             <p className="font-semibold">{t("translation_consent_title")}</p>
@@ -1120,7 +1120,7 @@ export function MessageBubble({
         >
           <AlertTriangle className="h-[13px] w-[13px]" />
           <span>{translateError}</span>
-          <span className="font-semibold text-[var(--pill-text)]">· {t("translation_retry", undefined, "Try again")}</span>
+          <span className="font-semibold text-[var(--text-link)]">· {t("translation_retry", undefined, "Try again")}</span>
         </button>
       );
     }
@@ -1153,7 +1153,7 @@ export function MessageBubble({
             ? t("translation_pill_from", { language: sourceLabelForMeta })
             : `${t("chat_translated_label")} · ${targetLabelForPill}`}
         </span>
-        <span className="font-semibold text-[var(--pill-text)]">
+        <span className="font-semibold text-[var(--text-link)]">
           ·{" "}
           {showOriginalExpanded
             ? t("translation_pill_show_translation", undefined, "Show translation")
@@ -1205,7 +1205,7 @@ export function MessageBubble({
       )}
     >
       {selectionMode && (
-        <button aria-label={t("chat_select", undefined, "Select")}
+        <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
@@ -1286,7 +1286,7 @@ export function MessageBubble({
         )}
         {/* Opens the actions sheet (the phone's long-press) on touch screens and on hover */}
         {!message.isDeleted && !selectionMode && (
-          <button aria-label={t("web_a11y_more_options", undefined, "More options")}
+          <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
@@ -1341,12 +1341,12 @@ export function MessageBubble({
         <div
           className={cn(
             "mt-1 flex items-center justify-end gap-1.5 text-[12px] select-none",
-            isOwn ? "text-[var(--bubble-out-text)]/85" : "text-[var(--text-timestamp)]"
+            isOwn ? "text-[var(--bubble-out-text)]/70" : "text-[var(--text-timestamp)]"
           )}
         >
           {message.isStarred && <Star className="h-3 w-3 fill-amber-400 text-amber-400" />}
           {message.isEdited && (
-            <span className="text-[11px] font-medium">Edited</span>
+            <span className="text-[11px] font-medium opacity-80">Edited</span>
           )}
           {!isOwn && hasTranslationForMeta && (
             <span className="inline-flex items-center gap-0.5 font-medium text-[var(--text-link)]">
@@ -1389,7 +1389,7 @@ export function MessageBubble({
                 {users.length > 1 && <span className="text-[11px] text-[var(--text-secondary)]">{users.length}</span>}
               </button>
             ))}
-            <button aria-label={t("chat_react", undefined, "React")}
+            <button
               type="button"
               onClick={() => {
                 triggerReactionFx("👍");

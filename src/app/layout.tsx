@@ -14,9 +14,8 @@ export const metadata: Metadata = {
   description: "Fast, end-to-end encrypted real-time messaging for IndooChat",
   manifest: "/manifest.json",
   icons: {
-    // src/app/favicon.ico is linked by Next.js on its own.
     icon: "/logo.png",
-    apple: "/apple-touch-icon.png",
+    apple: "/logo.png",
   },
 };
 
@@ -32,11 +31,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${roboto.variable} light`} data-theme="serene_blue" data-collection="indoo" suppressHydrationWarning>
+    <html lang="en" className={`${roboto.variable} light`} data-theme="serene_blue" suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var m=localStorage.getItem('indoochat-brightness-mode')||localStorage.getItem('indoochat-theme')||'light';var d=(m==='dark')||(m==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;r.classList.remove('light','dark');r.classList.add(d?'dark':'light');r.dataset.theme=d?'serene_blue_dark':'serene_blue';r.style.colorScheme=d?'dark':'light';var c=localStorage.getItem('indoochat-theme-collection');if(c&&(c!=='serene_blue'||localStorage.getItem('indoochat-brand-default')==='1'))r.dataset.collection=c;}catch(e){}`,
+            __html: `try{var m=localStorage.getItem('indoochat-brightness-mode')||localStorage.getItem('indoochat-theme')||'light';var d=(m==='dark')||(m==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;r.classList.remove('light','dark');r.classList.add(d?'dark':'light');r.dataset.theme=d?'serene_blue_dark':'serene_blue';r.style.colorScheme=d?'dark':'light';}catch(e){}`,
           }}
         />
       </head>

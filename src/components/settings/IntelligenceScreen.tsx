@@ -12,7 +12,7 @@ import {
   TickCircle,
   Translate,
 } from "iconsax-react";
-import { CheckCircle2, Download, Info, Lock, Sparkles, Trash2, Wifi } from "lucide-react";
+import { CheckCircle2, ArrowDownCircle, Info, Lock, Sparkles, Trash2, Wifi } from "lucide-react";
 import { apiRequest } from "@/services/apiClient";
 import { TRANSLATION_LANGUAGES, translationService } from "@/services/translationService";
 import { userService } from "@/services/userService";
@@ -20,7 +20,8 @@ import { useChatStore, type PrivacyMode } from "@/store/useChatStore";
 import { ConfirmDialog } from "@/components/common/Dialogs";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { APP_LANGUAGES, APPROX_MODEL_MB, ON_DEVICE_LANGUAGES, onDeviceCodeFor } from "./languages";
+import { APP_LANGUAGES, APPROX_MODEL_MB, ON_DEVICE_LANGUAGES, languageTabOf, nativeNameForOnDevice, onDeviceCodeFor } from "./languages";
+import { LanguageTabs } from "./LanguageTabs";
 import { useDevicePrefs } from "./prefs";
 import { Column, SettingsItem, SettingsScaffold, SettingsSection, Sheet, Spinner, Switch, useSettingsNav, type IconType } from "./ui";
 
@@ -57,7 +58,7 @@ function mapTargets(data: Array<{ code: string; name?: string }>): TargetLanguag
 }
 
 /** translationTargetLanguagesProvider: cached list, refreshed from the server. */
-function useTargetLanguages(): TargetLanguage[] | null {
+export function useTargetLanguages(): TargetLanguage[] | null {
   const [list, setList] = useState<TargetLanguage[] | null>(() => {
     if (typeof window === "undefined") return null;
     try {
@@ -69,7 +70,7 @@ function useTargetLanguages(): TargetLanguage[] | null {
   });
   useEffect(() => {
     let alive = true;
-    apiRequest<Array<{ code: string; name?: string }>>("/api/v1/translate/languages?display=en", { method: "GET" })
+    apiRequest<Array<{ code: string; name?: string }>>("/api/v1/translate/languages?display=en", { method: "GET", auth: false })
       .then((data) => {
         if (!alive || !Array.isArray(data) || data.length === 0) throw new Error("empty");
         try {
@@ -90,6 +91,15 @@ function useTargetLanguages(): TargetLanguage[] | null {
     };
   }, []);
   return list;
+}
+
+export function resolveTargetLanguageLabel(code: string, targetList?: TargetLanguage[] | null): string {
+  const fromApp = APP_LANGUAGES.find((l) => l.languageCode === code);
+  if (fromApp) return fromApp.nativeName;
+  const fromTarget = targetList?.find((l) => l.code === code);
+  if (fromTarget) return fromTarget.nativeName !== fromTarget.englishName ? `${fromTarget.nativeName} (${fromTarget.englishName})` : fromTarget.englishName;
+  const fromFallback = TRANSLATION_LANGUAGES.find((l) => l.code === code);
+  return fromFallback?.nativeName ?? code;
 }
 
 /** TranslationModeExplainer (translation_ux.dart). */
@@ -148,7 +158,7 @@ export function TranslationModeExplainer({
   );
 }
 
-/** showTargetLanguageSheet (target_language_sheet.dart). */
+/** showTargetLanguageSheet (target_language_sheet.dart): Indian | International tabs when not searching. */
 export function TargetLanguageSheet({
   open,
   onClose,
@@ -163,16 +173,27 @@ export function TargetLanguageSheet({
   const t = useT();
   const languages = useTargetLanguages();
   const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<0 | 1>(() => languageTabOf(current || "en"));
+
+  useEffect(() => {
+    if (open) setTab(languageTabOf(current || "en"));
+  }, [open, current]);
+
   const q = query.trim().toLowerCase();
-  const filtered = useMemo(
-    () =>
-      !languages
-        ? []
-        : !q
-          ? languages
-          : languages.filter((l) => l.englishName.toLowerCase().includes(q) || l.nativeName.toLowerCase().includes(q) || l.code.toLowerCase() === q),
-    [languages, q]
-  );
+  const codes = useMemo(() => (languages ?? []).map((l) => l.code), [languages]);
+  const filtered = useMemo(() => {
+    if (!languages) return [];
+    if (q) {
+      return languages.filter(
+        (l) =>
+          l.englishName.toLowerCase().includes(q) ||
+          l.nativeName.toLowerCase().includes(q) ||
+          l.code.toLowerCase() === q
+      );
+    }
+    return languages.filter((l) => languageTabOf(l.code) === tab);
+  }, [languages, q, tab]);
+
   return (
     <Sheet open={open} onClose={onClose} title={t("translation_target_language")} className="h-[80dvh] max-h-[80dvh] rounded-t-[32px]">
       <div className="mx-auto mt-3 h-1 w-10 rounded-sm bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)]" />
@@ -190,12 +211,19 @@ export function TargetLanguageSheet({
             className="min-w-0 flex-1 bg-transparent text-[15px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]"
           />
         </label>
+        {!q && languages && (
+          <div className="mt-3">
+            <LanguageTabs codes={codes} selected={tab} onChange={setTab} />
+          </div>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!languages ? (
           <div className="flex justify-center py-10">
             <Spinner />
           </div>
+        ) : filtered.length === 0 ? (
+          <p className="py-10 text-center text-[13px] text-[var(--text-secondary)]">No languages found</p>
         ) : (
           filtered.map((lang) => {
             const selected = lang.code === current;
@@ -245,16 +273,14 @@ export function IntelligenceScreen() {
   const preferred = useChatStore((s) => s.preferredTranslateLang);
   const setPreferred = useChatStore((s) => s.setPreferredTranslateLang);
   const hydrateTranslationPrefs = useChatStore((s) => s.hydrateTranslationPrefs);
+  const targetLanguages = useTargetLanguages();
   const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(() => {
     hydrateTranslationPrefs();
   }, [hydrateTranslationPrefs]);
 
-  const preferredNative =
-    APP_LANGUAGES.find((l) => l.languageCode === preferred)?.nativeName ??
-    TRANSLATION_LANGUAGES.find((l) => l.code === preferred)?.nativeName ??
-    preferred;
+  const preferredNative = resolveTargetLanguageLabel(preferred, targetLanguages);
 
   return (
     <SettingsScaffold title={t("profile_translation")}>
@@ -349,15 +375,24 @@ export function TranslationLanguagesScreen() {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const [removing, setRemoving] = useState<{ code: string; name: string } | null>(null);
+  // People who read English mostly get messages in Indian languages.
+  const [tab, setTab] = useState<0 | 1>(() => {
+    const base = (preferred || "en").toLowerCase().split(/[-_]/)[0];
+    return base === "en" ? 0 : languageTabOf(base);
+  });
 
   const q = query.trim().toLowerCase();
-  const all = [...ON_DEVICE_LANGUAGES].sort((a, b) => a.name.localeCompare(b.name));
-  const match = (l: { name: string }) => !q || l.name.toLowerCase().includes(q);
+  const all = [...ON_DEVICE_LANGUAGES]
+    .map((l) => ({ ...l, native: nativeNameForOnDevice(l.code, l.name) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const match = (l: { name: string; native: string }) =>
+    !q || l.name.toLowerCase().includes(q) || l.native.toLowerCase().includes(q);
   const mine = all.filter((l) => have.includes(l.code) && match(l));
   const rest = all.filter((l) => !have.includes(l.code) && match(l));
   const targetCode = onDeviceCodeFor(preferred || "en");
   const suggestedIdx = targetCode ? rest.findIndex((l) => l.code === targetCode) : -1;
   const suggested = suggestedIdx >= 0 ? rest.splice(suggestedIdx, 1)[0] : null;
+  const listed = q ? rest : rest.filter((l) => languageTabOf(l.code) === tab);
 
   const mark = (code: string, on: boolean) =>
     setBusy((cur) => {
@@ -402,47 +437,78 @@ export function TranslationLanguagesScreen() {
     mark(code, false);
   };
 
-  const row = (l: { code: string; name: string }, downloaded: boolean) => {
+  const row = (l: { code: string; name: string; native: string }, downloaded: boolean, isSuggested = false) => {
     const isBusy = busy.has(l.code);
+    const firstGlyph = Array.from(l.native)[0]?.toUpperCase() || l.code.toUpperCase();
+    const statusText = isBusy
+      ? downloaded
+        ? "Removing…"
+        : "Downloading…"
+      : downloaded
+        ? l.native !== l.name
+          ? `${l.name} · Ready Offline`
+          : "Ready Offline"
+        : l.native === l.name
+          ? null
+          : l.name;
+
     return (
-      <div key={l.code} className="flex items-center gap-4 py-1 pe-3 ps-4">
-        <span
-          className={cn(
-            "flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] text-[13px] font-extrabold",
-            downloaded
-              ? "bg-[color-mix(in_srgb,var(--online)_12%,transparent)] text-[var(--online)]"
-              : "bg-[color-mix(in_srgb,var(--primary)_8%,transparent)] text-[var(--primary)]"
-          )}
-        >
-          {l.code.toUpperCase()}
+      <div
+        key={l.code}
+        onClick={!downloaded && !isBusy && !isSuggested ? () => download(l) : undefined}
+        className={cn(
+          "flex min-h-[64px] items-center gap-4 pe-3 ps-4 py-1",
+          !downloaded && !isBusy && !isSuggested && "cursor-pointer hover:bg-[var(--chatlist-active)]"
+        )}
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] text-[18px] font-semibold text-[var(--primary)]">
+          {firstGlyph}
         </span>
         <span className="min-w-0 flex-1 py-2">
-          <span className="block text-[16px] font-semibold text-[var(--text-primary)]">{l.name}</span>
-          <span className="flex items-center gap-1 text-[13px] text-[var(--text-secondary)]">
-            {downloaded && <CheckCircle2 className="h-3.5 w-3.5" color="var(--bg-primary)" fill="var(--online)" />}
-            {isBusy ? (downloaded ? "Removing…" : "Downloading…") : downloaded ? "Ready Offline" : `${APPROX_MODEL_MB} MB`}
-          </span>
+          <span className="block truncate text-[16px] font-semibold text-[var(--text-primary)]">{l.native}</span>
+          {statusText && (
+            <span className="flex items-center gap-1 text-[13px] text-[var(--text-secondary)]">
+              {downloaded && !isBusy && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" color="var(--bg-primary)" fill="var(--online)" />}
+              <span className="truncate">{statusText}</span>
+            </span>
+          )}
         </span>
         {isBusy ? (
-          <Spinner size={22} />
+          <div className="flex w-12 justify-center">
+            <Spinner size={22} />
+          </div>
         ) : downloaded ? (
           <button
             type="button"
             aria-label={`Remove ${l.name}`}
             title={`Remove ${l.name}`}
-            onClick={() => setRemoving(l)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setRemoving(l);
+            }}
             className="indoo-pressable rounded-full p-2 hover:bg-[var(--chatlist-active)]"
           >
-            <Trash2 className="h-5 w-5" color="var(--error)" />
+            <Trash2 className="h-[22px] w-[22px]" color="var(--error)" />
+          </button>
+        ) : isSuggested ? (
+          <button
+            type="button"
+            onClick={() => download(l)}
+            className="indoo-pressable inline-flex h-10 items-center rounded-full bg-[var(--primary)] px-4.5 text-[14px] font-bold text-[var(--on-primary)]"
+          >
+            Download
           </button>
         ) : (
           <button
             type="button"
-            onClick={() => download(l)}
-            className="indoo-pressable inline-flex h-9 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] px-3.5 text-[14px] font-bold text-[var(--primary)]"
+            aria-label={`Download ${l.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              download(l);
+            }}
+            className="flex w-12 justify-center text-[var(--primary)]"
           >
-            <Download className="h-[18px] w-[18px]" />
-            Get
+            <ArrowDownCircle className="h-[26px] w-[26px]" />
           </button>
         )}
       </div>
@@ -460,47 +526,41 @@ export function TranslationLanguagesScreen() {
     </div>
   );
 
-  const header = (text: string) => (
-    <p className="px-2 pb-2.5 pt-6 text-[12px] font-bold uppercase tracking-[0.8px] text-[var(--text-secondary)]">{text}</p>
+  const header = (text: string, note?: string) => (
+    <div className="flex items-center justify-between px-2 pb-2.5 pt-6">
+      <p className="text-[15px] font-bold text-[var(--text-primary)]">{text}</p>
+      {note && <span className="text-[13px] text-[var(--text-secondary)]">{note}</span>}
+    </div>
   );
 
   return (
     <SettingsScaffold title="Translation Languages" titleClassName="text-[17px] font-bold" bg="var(--bg-secondary)">
-      <Column className="px-4 pb-10 pt-1">
-        <div
-          className="rounded-[24px] p-5 shadow-[0_10px_24px_color-mix(in_srgb,var(--primary)_25%,transparent)]"
-          style={{ background: "linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 75%, transparent))" }}
-        >
-          <div className="flex items-center">
-            <span className="rounded-[14px] bg-white/20 p-2.5">
-              <Lock className="h-[22px] w-[22px] text-white" />
+      <Column className="px-4 pb-10 pt-3">
+        {card([
+          <div key="offline-info" className="flex items-center gap-4 px-4 py-3.5">
+            <span className="flex w-10 shrink-0 justify-center">
+              <Lock className="h-6 w-6 text-[var(--primary)]" />
             </span>
-            <span className="ms-auto rounded-[20px] bg-white/20 px-3 py-1.5 text-[12.5px] font-semibold text-white">
-              {`${have.length} on phone · ~${have.length * APPROX_MODEL_MB} MB`}
+            <span className="min-w-0 flex-1">
+              <span className="block text-[16px] font-semibold text-[var(--text-primary)]">Translate on Your Phone</span>
+              <span className="block text-[13px] text-[var(--text-secondary)]">
+                Works offline. In Private Mode, messages never leave your phone.
+              </span>
             </span>
-          </div>
-          <p className="mt-4 text-[20px] font-bold text-white">Translate on Your Phone</p>
-          <p className="mt-1.5 text-[13.5px] leading-[1.4] text-white/90">
-            {`Messages never leave your phone and stay end-to-end encrypted. Each language is about ${APPROX_MODEL_MB} MB.`}
-          </p>
-        </div>
+          </div>,
+          <div key="wifi" className="flex items-center gap-4 px-4 py-3.5">
+            <span className="flex w-10 shrink-0 justify-center">
+              <Wifi className="h-6 w-6 text-[var(--primary)]" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[16px] font-semibold text-[var(--text-primary)]">Wi-Fi Only</span>
+              <span className="block text-[13px] text-[var(--text-secondary)]">Don&apos;t use mobile data for downloads.</span>
+            </span>
+            <Switch checked={wifiOnly} onChange={(v) => setPrefs({ translationWifiOnly: v })} label="Wi-Fi Only" />
+          </div>,
+        ])}
 
-        <div className="mt-4">
-          {card([
-            <div key="wifi" className="flex items-center gap-4 px-4 py-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]">
-                <Wifi className="h-[22px] w-[22px] text-[var(--primary)]" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold text-[var(--text-primary)]">Download on Wi-Fi Only</span>
-                <span className="block text-[13px] text-[var(--text-secondary)]">Save mobile data</span>
-              </span>
-              <Switch checked={wifiOnly} onChange={(v) => setPrefs({ translationWifiOnly: v })} label="Download on Wi-Fi Only" />
-            </div>,
-          ])}
-        </div>
-
-        <label className="mt-4 flex items-center gap-3 rounded-[16px] bg-[var(--bg-primary)] px-3 py-3.5">
+        <label className="mt-3.5 flex items-center gap-3 rounded-[16px] bg-[var(--bg-primary)] px-3 py-3.5">
           <SearchNormal size={22} color="var(--text-secondary)" />
           <input
             value={query}
@@ -510,23 +570,36 @@ export function TranslationLanguagesScreen() {
           />
         </label>
 
+        {mine.length > 0 && (
+          <>
+            {header("On This Phone", `${have.length * APPROX_MODEL_MB} MB`)}
+            {card(mine.map((l) => row(l, true)))}
+          </>
+        )}
         {suggested && (
           <>
             {header("Suggested for You")}
-            {card([row(suggested, false)])}
-          </>
-        )}
-        {mine.length > 0 && (
-          <>
-            {header(`On this phone · ${mine.length}`)}
-            {card(mine.map((l) => row(l, true)))}
+            {card([row(suggested, false, true)])}
           </>
         )}
         {rest.length > 0 && (
           <>
-            {header("Available to Download")}
-            {card(rest.map((l) => row(l, false)))}
+            {header("More Languages", `${APPROX_MODEL_MB} MB each`)}
+            {!q && (
+              <div className="mb-3">
+                <LanguageTabs
+                  codes={rest.map((l) => l.code)}
+                  selected={tab}
+                  onChange={setTab}
+                  className="bg-[var(--bg-primary)]"
+                />
+              </div>
+            )}
+            {card(listed.map((l) => row(l, false)))}
           </>
+        )}
+        {mine.length === 0 && rest.length === 0 && !suggested && (
+          <p className="pt-10 text-center text-[15px] text-[var(--text-secondary)]">No languages found</p>
         )}
 
         <div className="flex items-start gap-2 px-2 pt-5">

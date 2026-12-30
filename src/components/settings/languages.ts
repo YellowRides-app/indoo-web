@@ -85,3 +85,26 @@ export function onDeviceCodeFor(code: string): string | null {
   const normalized = base === "iw" ? "he" : base === "fil" ? "tl" : base === "nb" || base === "nn" ? "no" : base;
   return ON_DEVICE_LANGUAGES.some((l) => l.code === normalized) ? normalized : null;
 }
+
+/** Languages of India: scheduled + Google-supported Indian languages (shared/widgets/language_tabs.dart). */
+const INDIAN_LANG_CODES = new Set([
+  "as", "awa", "bho", "bn", "brx", "doi", "gom", "gon", "gu", "hi", "hne",
+  "hoc", "kha", "kn", "kok", "kru", "ks", "lus", "mag", "mai", "ml", "mni",
+  "mr", "mwr", "ne", "or", "pa", "sa", "sat", "sd", "ta", "tcy", "te",
+  "trp", "unr", "ur",
+]);
+
+/** Tab index matching app's languageTabOf: 0 = Indian, 1 = International. */
+export function languageTabOf(code: string): 0 | 1 {
+  const parts = code.toLowerCase().split(/[-_]/);
+  // Punjabi in Arabic script is Pakistan's.
+  if (parts[0] === "pa" && parts.includes("arab")) return 1;
+  return INDIAN_LANG_CODES.has(parts[0]) ? 0 : 1;
+}
+
+/** Native script display name for an on-device translation language code (_nativeName in translation_languages_screen.dart). */
+export function nativeNameForOnDevice(code: string, fallbackName: string): string {
+  const match = APP_LANGUAGES.find((a) => onDeviceCodeFor(a.languageCode) === code);
+  if (!match) return fallbackName;
+  return match.nativeName.replace(/\s*\(.*\)$/, "");
+}

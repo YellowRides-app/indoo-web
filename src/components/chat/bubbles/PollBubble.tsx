@@ -256,7 +256,7 @@ export function PollBubble({ message, isOwn }: { message: LocalMessage; isOwn: b
                 <Check
                   className="h-3.5 w-3.5"
                   strokeWidth={3}
-                  style={{ color: isOwn ? "var(--bubble-out-bg)" : "var(--on-primary)" }}
+                  style={{ color: isOwn ? "var(--primary)" : "#fff" }}
                 />
               )}
             </span>

@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Music, X } from "lucide-react";
-import { translate } from "@/lib/i18n";
 
 /** "♪ Title · Artist" pill over a status with music (phone: StatusMusicChip). */
 export function StatusMusicChip({
@@ -24,7 +23,7 @@ export function StatusMusicChip({
       <Music className="h-[14px] w-[14px] shrink-0" />
       <span className="truncate">{label}</span>
       {onRemove && (
-        <button aria-label={translate("common_remove", undefined, "Remove")}
+        <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();

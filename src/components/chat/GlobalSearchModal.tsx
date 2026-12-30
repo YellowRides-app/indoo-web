@@ -89,7 +89,7 @@ export function GlobalSearchModal() {
         <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[82vh] w-[94vw] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-modal)]">
           <div className="flex items-center justify-between border-b border-[var(--appbar-border)] pb-3">
             <Dialog.Title className="text-[17px] font-semibold">{t("web_global_search_title", undefined, "Search Chats & People")}</Dialog.Title>
-            <Dialog.Close aria-label={t("common_close", undefined, "Close")} className="pointer-coarse:p-2.5 indoo-pressable rounded-full p-1.5 text-[var(--appbar-icons)] hover:bg-[var(--chatlist-active)]">
+            <Dialog.Close className="indoo-pressable rounded-full p-1.5 text-[var(--appbar-icons)] hover:bg-[var(--chatlist-active)]">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>

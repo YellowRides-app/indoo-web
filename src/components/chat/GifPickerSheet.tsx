@@ -152,7 +152,7 @@ export function GifPickerSheet({
             ) : (
               <div className="grid grid-cols-3 gap-1.5">
                 {gifs.map((g) => (
-                  <button aria-label={g.title || "GIF"}
+                  <button
                     key={g.id || g.url}
                     type="button"
                     onClick={() => {

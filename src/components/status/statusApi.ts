@@ -49,12 +49,11 @@ export interface StatusItem {
   expiresAt: number;
   viewCount: number;
   viewedByMe: boolean;
-  /** My reaction (the heart); kept on the status, never sent to chat. */
-  myReaction?: string | null;
   music?: StatusMusic | null;
   fontStyle?: string | null;
   textX?: number | null;
   textY?: number | null;
+  myReaction?: string | null;
 }
 
 export const isMediaStatus = (s: StatusItem) => Boolean(s.mediaUrl);
@@ -83,8 +82,6 @@ export interface StatusViewer {
   userId: string;
   displayName: string;
   viewedAt: number;
-  /** Emoji they reacted with, if any. */
-  reaction?: string | null;
 }
 
 /** "Just now" / "5m ago" / "3h ago" / "2d ago" (phone: statusTimeLabel, English in Dart). */
@@ -222,9 +219,9 @@ function parseItem(v: Raw, viewed: Set<string>): StatusItem {
     expiresAt: parseDate(v.expiresAt),
     viewCount: Number(v.viewCount ?? 0),
     viewedByMe: v.viewedByMe === true || viewed.has(id),
-    myReaction: str(v.myReaction),
     music: parseMusic(v.music),
     fontStyle: str(v.fontStyle),
+    myReaction: str(v.myReaction),
   };
 }
 
@@ -274,9 +271,7 @@ export const statusApi = {
     const res = await apiRequest<{ items?: Raw[] }>("/users/me/status/history?limit=50", { method: "GET" });
     const now = Date.now();
     const list = (res?.items ?? [])
-      // My own views are only remembered in this browser (the server keeps
-      // no owner view), so the "My status" ring can grey out once watched.
-      .map((s) => parseItem(s, readViewed()))
+      .map((s) => parseItem(s, new Set()))
       .filter((s) => s.expiresAt > now);
     list.sort((a, b) => b.createdAt - a.createdAt);
     return list;
@@ -393,11 +388,6 @@ export const statusApi = {
     });
   },
 
-  /** I watched one of my own statuses: remembered locally, nothing sent. */
-  rememberOwnViewed(statusId: string) {
-    rememberViewed(statusId);
-  },
-
   /** POST /status/{id}/view — failures never interrupt the story. */
   async markViewed(statusId: string) {
     rememberViewed(statusId);
@@ -438,7 +428,6 @@ export const statusApi = {
         userId: str(v.userId) ?? "",
         displayName: str(v.displayName) ?? "",
         viewedAt: parseDate(v.viewedAt),
-        reaction: str(v.reaction),
       })),
     };
   },

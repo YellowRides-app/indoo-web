@@ -305,7 +305,7 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
             const selected = chatTheme.bubbleColor === color;
             const bg = color ? argbToCss(color) : "var(--primary)";
             return (
-              <button aria-label={color ?? t("wallpaper_default", undefined, "Default")}
+              <button
                 key={color ?? "default"}
                 type="button"
                 aria-pressed={selected}

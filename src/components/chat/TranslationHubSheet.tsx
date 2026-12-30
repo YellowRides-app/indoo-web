@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChevronRight, Globe, Info, Languages, Settings2, X } from "lucide-react";
 import { TRANSLATION_LANGUAGES, translationService } from "@/services/translationService";
 import { useChatStore } from "@/store/useChatStore";
-import { TargetLanguageSheet, TranslationModeExplainer } from "@/components/settings/IntelligenceScreen";
+import { resolveTargetLanguageLabel, TargetLanguageSheet, TranslationModeExplainer, useTargetLanguages } from "@/components/settings/IntelligenceScreen";
 import { AppDialog, DialogActions, DialogButton } from "@/components/common/Dialogs";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -30,9 +30,9 @@ export function TranslationHubSheet({
   const [sampleTranslated, setSampleTranslated] = useState<string | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
   const [translatingSample, setTranslatingSample] = useState(false);
+  const targetLanguages = useTargetLanguages();
 
-  const currentLangObj = TRANSLATION_LANGUAGES.find((l) => l.code === preferredLang);
-  const currentLangLabel = currentLangObj?.nativeName || preferredLang.toUpperCase();
+  const currentLangLabel = resolveTargetLanguageLabel(preferredLang, targetLanguages) || preferredLang.toUpperCase();
 
   const trySampleTranslate = async () => {
     if (translatingSample) return;

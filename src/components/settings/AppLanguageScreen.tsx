@@ -6,7 +6,8 @@ import { Check } from "lucide-react";
 import { useChatStore } from "@/store/useChatStore";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { APP_LANGUAGES } from "./languages";
+import { APP_LANGUAGES, languageTabOf } from "./languages";
+import { LanguageTabs } from "./LanguageTabs";
 import { useDevicePrefs } from "./prefs";
 import { SettingsScaffold } from "./ui";
 
@@ -19,15 +20,18 @@ export function AppLanguageScreen() {
   const setPrefs = useDevicePrefs((s) => s.set);
   const hydrate = useDevicePrefs((s) => s.hydrate);
   const [query, setQuery] = useState("");
+  const code = (appLang || "en").split(/[-_]/)[0];
+  const [tab, setTab] = useState<0 | 1>(() => languageTabOf(code));
 
   useEffect(() => {
     hydrate();
   }, [hydrate]);
 
-  const code = (appLang || "en").split(/[-_]/)[0];
-  const q = query.toLowerCase();
-  const filtered = APP_LANGUAGES.filter(
-    (l) => l.englishName.toLowerCase().includes(q) || l.nativeName.toLowerCase().includes(q) || l.languageCode.toLowerCase().includes(q)
+  const q = query.trim().toLowerCase();
+  const filtered = APP_LANGUAGES.filter((l) =>
+    q
+      ? l.englishName.toLowerCase().includes(q) || l.nativeName.toLowerCase().includes(q) || l.languageCode.toLowerCase().includes(q)
+      : languageTabOf(l.languageCode) === tab
   );
   // Same language listed for two countries (pt, zh): the saved country decides.
   const isSelected = (l: (typeof APP_LANGUAGES)[number]) => {
@@ -51,6 +55,11 @@ export function AppLanguageScreen() {
             />
           </label>
         </div>
+        {!q && (
+          <div className="px-4 py-1">
+            <LanguageTabs codes={APP_LANGUAGES.map((l) => l.languageCode)} selected={tab} onChange={setTab} />
+          </div>
+        )}
         <div className="py-2">
           {filtered.map((lang, i) => {
             const selected = isSelected(lang);
@@ -80,13 +89,13 @@ export function AppLanguageScreen() {
                     <span className={cn("block text-[15px]", selected ? "font-bold text-[var(--primary)]" : "font-semibold text-[var(--text-primary)]")}>
                       {lang.nativeName}
                     </span>
-                    <span className="mt-0.5 block text-[12px] font-medium tracking-[0.5px] text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">
+                    <span className="mt-0.5 block text-[12px] font-medium tracking-[0.5px] text-[color-mix(in_srgb,var(--text-secondary)_60%,transparent)]">
                       {lang.englishName.toUpperCase()}
                     </span>
                   </span>
                   {selected && (
                     <span className="rounded-full bg-[var(--primary)] p-1">
-                      <Check className="h-3.5 w-3.5 text-[var(--on-primary)]" strokeWidth={3} />
+                      <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />
                     </span>
                   )}
                 </button>

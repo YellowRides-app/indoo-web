@@ -23,7 +23,6 @@ import { CallModal } from "@/components/calls/CallModal";
 import { GroupCallScreen } from "@/components/calls/GroupCallScreen";
 import { SettingsDrawer } from "@/components/settings/SettingsDrawer";
 import { YouPanel, YouPreferencesPane } from "@/components/sidebar/YouPanel";
-import { AppLockGate } from "@/components/common/AppLockGate";
 import { cn } from "@/lib/utils";
 
 export default function ChatPage() {
@@ -183,7 +182,6 @@ export default function ChatPage() {
       <GlobalSearchModal />
       <CallModal />
       <GroupCallScreen />
-      <AppLockGate />
       {toast && (
         <div
           role="status"

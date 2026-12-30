@@ -206,7 +206,6 @@ export function Avatar({
         />
       ) : (
         <div
-          role="img"
           aria-label={name}
           className={cn(
             "flex items-center justify-center rounded-full bg-[var(--bg-secondary)] select-none",

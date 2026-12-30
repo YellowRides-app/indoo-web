@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { EyeSlash, FingerScan, Gallery, InfoCircle, Key, Scan, SecuritySafe, ShieldTick, Status, Trash, UserMinus } from "iconsax-react";
+import { EyeSlash, Gallery, InfoCircle, Key, Scan, SecuritySafe, ShieldTick, Status, Trash, UserMinus } from "iconsax-react";
 import { Check, ChevronRight, Search, Shield } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { ApiError, apiRequest, isDevLocalSession } from "@/services/apiClient";
@@ -58,69 +58,13 @@ function usePrivacyLevelLabel() {
   };
 }
 
-/**
- * The phone's app lock uses Face ID / the device passcode. A browser has
- * neither, so turning it on asks for a passcode that unlocks IndooChat here.
- */
-function PasscodeDialog({ open, onCancel, onSave }: { open: boolean; onCancel: () => void; onSave: (pin: string) => void }) {
-  const t = useT();
-  const [pin, setPin] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const submit = () => {
-    if (!/^\d{4,6}$/.test(pin)) return setError(t("web_security_set_pin", undefined, "Set 4-6 digit PIN"));
-    if (pin !== confirm) return setError("Passcodes do not match");
-    setPin("");
-    setConfirm("");
-    setError(null);
-    onSave(pin);
-  };
-  const field =
-    "mt-3 w-full rounded-[12px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] px-3 py-2.5 text-center text-[18px] tracking-[0.4em] outline-none focus:border-[var(--primary)]";
-  return (
-    <AppDialog open={open} onOpenChange={(o) => !o && onCancel()} title={t("security_biometric_lock")}>
-      <p className="mt-2 text-[14px] text-[var(--text-secondary)]">{t("security_biometric_lock_desc")}</p>
-      <input
-        type="password" autoComplete="new-password"
-        inputMode="numeric"
-        maxLength={6}
-        autoFocus
-        value={pin}
-        onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-        placeholder={t("web_app_lock_pin_hint", undefined, "Enter PIN")}
-        className={field}
-      />
-      <input
-        type="password" autoComplete="new-password"
-        inputMode="numeric"
-        maxLength={6}
-        value={confirm}
-        onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ""))}
-        onKeyDown={(e) => e.key === "Enter" && submit()}
-        placeholder={t("web_app_lock_pin_hint", undefined, "Enter PIN")}
-        className={field}
-      />
-      {error && <p className="mt-2 text-[12px] text-[var(--error)]">{error}</p>}
-      <DialogActions>
-        <DialogButton onClick={onCancel}>{t("common_cancel")}</DialogButton>
-        <DialogButton variant="primary" onClick={submit}>
-          {t("profile_save")}
-        </DialogButton>
-      </DialogActions>
-    </AppDialog>
-  );
-}
-
 /** SecurityShieldScreen (settings/security_shield_screen.dart). */
 export function SecurityScreen() {
   const t = useT();
   const nav = useSettingsNav();
   const showToast = useChatStore((s) => s.showToast);
-  const appLockPin = useChatStore((s) => s.appLockPin);
-  const setAppLockPin = useChatStore((s) => s.setAppLockPin);
   const [privacy, setPrivacy] = useState<PrivacySettings>(PRIVACY_DEFAULTS);
   const [blockedCount, setBlockedCount] = useState(0);
-  const [pinOpen, setPinOpen] = useState(false);
   const levelLabel = usePrivacyLevelLabel();
   const [twoStepEnabled, setTwoStepEnabled] = useState(false);
   const [twoStepDialog, setTwoStepDialog] = useState<"set" | "change" | "disable" | null>(null);
@@ -178,29 +122,6 @@ export function SecurityScreen() {
         </button>
 
         <div className="mt-8">
-          <SettingsSection title={t("security_section_access_control")}>
-            <SettingsToggle
-              icon={FingerScan}
-              title={t("security_biometric_lock")}
-              subtitle={t("security_biometric_lock_desc")}
-              value={!!appLockPin}
-              onChange={(v) => (v ? setPinOpen(true) : setAppLockPin(null))}
-              isLast={!appLockPin}
-            />
-            {appLockPin && (
-              <SettingsItem
-                icon={SecuritySafe}
-                title={t("web_security_lock_now", undefined, "Lock IndooChat now")}
-                trailing={t("web_security_lock_action", undefined, "Lock")}
-                indent={60}
-                onClick={() => useChatStore.getState().setAppLocked(true)}
-                isLast
-              />
-            )}
-          </SettingsSection>
-        </div>
-
-        <div className="mt-6">
           <SettingsSection title={t("security_section_privacy_boundaries")}>
             {(
               [
@@ -379,14 +300,6 @@ export function SecurityScreen() {
           </DialogButton>
         </DialogActions>
       </AppDialog>
-      <PasscodeDialog
-        open={pinOpen}
-        onCancel={() => setPinOpen(false)}
-        onSave={(pin) => {
-          setAppLockPin(pin);
-          setPinOpen(false);
-        }}
-      />
     </SettingsScaffold>
   );
 }

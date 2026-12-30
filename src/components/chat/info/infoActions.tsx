@@ -216,7 +216,6 @@ export function ChatLockDialog({ chat, open, onClose }: { chat: LocalChat; open:
           type="password" autoComplete="new-password"
           inputMode="numeric"
           autoFocus
-          aria-label={t("web_chat_passcode", undefined, "Passcode")}
           maxLength={6}
           value={pin}
           placeholder={t("web_chat_passcode", undefined, "Passcode")}

@@ -19,32 +19,6 @@ interface LocationPickerModalProps {
   }) => Promise<void>;
 }
 
-interface GpsFix {
-  latitude: number;
-  longitude: number;
-  at: number;
-}
-
-/** The browser's own position. There is no other source: a place can't be typed or picked. */
-function readGps(): Promise<GpsFix> {
-  return new Promise((resolve, reject) => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      reject(new Error("no geolocation"));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) =>
-        resolve({
-          latitude: Number(pos.coords.latitude.toFixed(6)),
-          longitude: Number(pos.coords.longitude.toFixed(6)),
-          at: Date.now(),
-        }),
-      reject,
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    );
-  });
-}
-
 const LIVE_DURATIONS = [
   { labelKey: "web_location_duration_15_min", label: "15 min", seconds: 900 },
   { labelKey: "web_location_duration_1_hour", label: "1 hour", seconds: 3600 },
@@ -57,52 +31,48 @@ export function LocationPickerModal({
   onSendLocation,
 }: LocationPickerModalProps) {
   const t = useT();
-  const [fix, setFix] = useState<GpsFix | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [lat, setLat] = useState<number>(28.6139);
+  const [lng, setLng] = useState<number>(77.209);
+  const [address, setAddress] = useState("New Delhi, India");
   const [locating, setLocating] = useState(false);
   const [mode, setMode] = useState<"static" | "live">("static");
   const [liveDuration, setLiveDuration] = useState(3600);
   const [sending, setSending] = useState(false);
 
-  const locate = async (): Promise<GpsFix | null> => {
+  const detectCurrentLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
     setLocating(true);
-    setFailed(false);
-    try {
-      const next = await readGps();
-      setFix(next);
-      return next;
-    } catch {
-      setFix(null);
-      setFailed(true);
-      return null;
-    } finally {
-      setLocating(false);
-    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLat(Number(pos.coords.latitude.toFixed(6)));
+        setLng(Number(pos.coords.longitude.toFixed(6)));
+        setAddress("Current GPS Location");
+        setLocating(false);
+      },
+      () => {
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
   };
 
   useEffect(() => {
-    if (!open) return;
-    setFix(null);
-    void locate();
+    if (open) {
+      detectCurrentLocation();
+    }
   }, [open]);
 
-  const osmEmbedUrl = fix
-    ? `https://www.openstreetmap.org/export/embed.html?bbox=${fix.longitude - 0.01},${fix.latitude - 0.01},${fix.longitude + 0.01},${fix.latitude + 0.01}&layer=mapnik&marker=${fix.latitude},${fix.longitude}`
-    : null;
+  const osmEmbedUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${lng - 0.01},${lat - 0.01},${lng + 0.01},${lat + 0.01}&layer=mapnik&marker=${lat},${lng}`;
 
   const handleConfirm = async () => {
-    if (!fix) return;
     setSending(true);
     try {
-      // The user may have moved while this dialog was open.
-      const current = Date.now() - fix.at > 30_000 ? await locate() : fix;
-      if (!current) return;
       await onSendLocation({
-        latitude: current.latitude,
-        longitude: current.longitude,
+        latitude: lat,
+        longitude: lng,
         isLive: mode === "live",
         liveDurationSeconds: mode === "live" ? liveDuration : undefined,
-        address: t("web_location_current", undefined, "Current Location"),
+        address: address.trim() || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
       });
       onOpenChange(false);
     } finally {
@@ -120,7 +90,7 @@ export function LocationPickerModal({
               <MapPin className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               {t("chat_share_location")}
             </Dialog.Title>
-            <Dialog.Close aria-label={t("common_close", undefined, "Close")} className="pointer-coarse:p-2.5 rounded-full p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
+            <Dialog.Close className="rounded-full p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">
               <X className="h-4 w-4" />
             </Dialog.Close>
           </div>
@@ -128,31 +98,15 @@ export function LocationPickerModal({
           <div className="space-y-4 p-5">
             {/* Interactive Map Preview */}
             <div className="relative h-56 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100 dark:border-white/10 dark:bg-[#171d26]">
-              {osmEmbedUrl ? (
-                <iframe
-                  title={t("web_location_preview", undefined, "Location Preview")}
-                  src={osmEmbedUrl}
-                  className="h-full w-full border-0"
-                />
-              ) : (
-                <p
-                  role="status"
-                  className="flex h-full items-center justify-center px-8 text-center text-xs text-slate-600 dark:text-slate-300"
-                >
-                  {failed
-                    ? t(
-                        "web_location_unavailable",
-                        undefined,
-                        "Your location isn't available. Allow location access for this site, then try again."
-                      )
-                    : t("web_location_finding", undefined, "Finding your location…")}
-                </p>
-              )}
+              <iframe
+                title={t("web_location_preview", undefined, "Location Preview")}
+                src={osmEmbedUrl}
+                className="h-full w-full border-0"
+              />
               <button
                 type="button"
-                disabled={locating}
-                onClick={() => void locate()}
-                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-xl bg-white/95 px-3 py-1.5 text-xs font-medium text-[var(--primary)] ring-1 ring-slate-200 backdrop-blur hover:bg-slate-50 dark:bg-[#11151c]/90 dark:ring-white/15 dark:hover:bg-[#171d26]"
+                onClick={detectCurrentLocation}
+                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-xl bg-white/95 px-3 py-1.5 text-xs font-medium text-sky-700 ring-1 ring-slate-200 backdrop-blur hover:bg-slate-50 dark:bg-[#11151c]/90 dark:text-sky-300 dark:ring-white/15 dark:hover:bg-[#171d26]"
               >
                 {locating ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -163,6 +117,33 @@ export function LocationPickerModal({
               </button>
             </div>
 
+            {/* Coordinates & Label */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder={t("web_location_label", undefined, "Location label")}
+                className="sm:col-span-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-sky-500 dark:border-white/10 dark:bg-[#171d26] dark:text-white"
+              />
+              <input
+                type="number"
+                step="0.0001"
+                value={lat}
+                onChange={(e) => setLat(Number(e.target.value))}
+                placeholder={t("web_location_latitude", undefined, "Latitude")}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-sky-500 dark:border-white/10 dark:bg-[#171d26] dark:text-white"
+              />
+              <input
+                type="number"
+                step="0.0001"
+                value={lng}
+                onChange={(e) => setLng(Number(e.target.value))}
+                placeholder={t("web_location_longitude", undefined, "Longitude")}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-sky-500 dark:border-white/10 dark:bg-[#171d26] dark:text-white"
+              />
+            </div>
+
             {/* Static vs Live selector */}
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -171,11 +152,11 @@ export function LocationPickerModal({
                 className={cn(
                   "flex items-center gap-2.5 rounded-xl border p-3 text-left transition",
                   mode === "static"
-                    ? "border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] text-slate-900 dark:text-white"
+                    ? "border-sky-500/60 bg-sky-50 text-slate-900 dark:bg-sky-500/10 dark:text-white"
                     : "border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 dark:border-white/10 dark:bg-[#171d26]/60 dark:text-slate-400 dark:hover:text-slate-200"
                 )}
               >
-                <Navigation className="h-4 w-4 text-[var(--primary)]" />
+                <Navigation className="h-4 w-4 text-sky-600 dark:text-sky-400" />
                 <div>
                   <p className="text-xs font-semibold">{t("web_location_current", undefined, "Current Location")}</p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">{t("web_location_one_time_pin", undefined, "One-time pin")}</p>
@@ -223,9 +204,9 @@ export function LocationPickerModal({
 
             <button
               type="button"
-              disabled={sending || locating || !fix}
+              disabled={sending}
               onClick={handleConfirm}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] py-2.5 text-sm font-semibold text-[var(--on-primary)] transition hover:brightness-110 disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:opacity-50"
             >
               {sending && <Loader2 className="h-4 w-4 animate-spin" />}
               {mode === "live"
@@ -289,12 +270,12 @@ export function LiveLocationViewerModal({
                 href={gmapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-[var(--primary)] hover:bg-slate-100 dark:border-white/10 dark:bg-[#171d26] dark:hover:bg-white/10"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-sky-700 hover:bg-slate-100 dark:border-white/10 dark:bg-[#171d26] dark:text-sky-300 dark:hover:bg-white/10"
               >
                 {t("web_location_open_maps", undefined, "Open Maps")}
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
-              <button aria-label={t("common_close", undefined, "Close")}
+              <button
                 type="button"
                 onClick={onClose}
                 className="rounded-full p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"

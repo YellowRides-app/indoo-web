@@ -135,7 +135,7 @@ export function SettingsHeader({
         <Icon size={48} color={color} />
       </div>
       <p className="mt-5 text-[22px] font-black leading-tight text-[var(--text-primary)]">{title}</p>
-      <p className="mt-2 text-[14px] text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">{subtitle}</p>
+      <p className="mt-2 text-[14px] text-[color-mix(in_srgb,var(--text-secondary)_70%,transparent)]">{subtitle}</p>
     </div>
   );
 }
@@ -147,7 +147,7 @@ export function SectionLabel({ children, className }: { children: ReactNode; cla
   return (
     <p
       className={cn(
-        "pb-2 ps-6 text-[11px] font-black tracking-wide text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]",
+        "pb-2 ps-6 text-[11px] font-black tracking-wide text-[color-mix(in_srgb,var(--text-secondary)_60%,transparent)]",
         className
       )}
     >
@@ -238,7 +238,7 @@ export function SettingsToggle({
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-semibold text-[var(--text-primary)]">{title}</p>
           {subtitle && (
-            <p className="text-[12px] text-[color-mix(in_srgb,var(--text-secondary)_90%,transparent)]">{subtitle}</p>
+            <p className="text-[12px] text-[color-mix(in_srgb,var(--text-secondary)_60%,transparent)]">{subtitle}</p>
           )}
         </div>
         <Switch checked={value} onChange={onChange} label={title} />
@@ -309,7 +309,7 @@ export function Sheet({
           aria-describedby={undefined}
           className={cn(
             centered
-              ? "fixed left-1/2 top-1/2 z-[61] flex max-h-[85dvh] w-[calc(100%-24px)] max-w-[500px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none"
+              ? "fixed left-1/2 top-1/2 z-[61] flex max-h-[85dvh] w-[calc(100%-32px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none"
               : "fixed bottom-0 left-1/2 z-[61] flex max-h-[85dvh] w-full max-w-[640px] -translate-x-1/2 flex-col overflow-hidden rounded-t-[28px] bg-[var(--bg-primary)] pb-[env(safe-area-inset-bottom)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none",
             className
           )}

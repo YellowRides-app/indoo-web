@@ -75,7 +75,6 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
-  cancelLabel,
   destructive,
   onConfirm,
   onCancel,
@@ -84,7 +83,6 @@ export function ConfirmDialog({
   title: string;
   message?: string;
   confirmLabel: string;
-  cancelLabel?: string;
   destructive?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -94,7 +92,7 @@ export function ConfirmDialog({
     <AppDialog open={open} onOpenChange={(o) => !o && onCancel()} title={title}>
       {message && <p className="mt-2 text-[14px] leading-relaxed text-[var(--text-secondary)]">{message}</p>}
       <DialogActions>
-        <DialogButton onClick={onCancel}>{cancelLabel ?? t("common_cancel")}</DialogButton>
+        <DialogButton onClick={onCancel}>{t("common_cancel")}</DialogButton>
         <DialogButton variant={destructive ? "danger" : "primary"} onClick={onConfirm}>
           {confirmLabel}
         </DialogButton>

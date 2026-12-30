@@ -187,7 +187,7 @@ export function SectionItem({
             {title}
           </span>
           {subtitle && (
-            <span className="mt-1 block text-[12px] leading-4 text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{subtitle}</span>
+            <span className="mt-1 block text-[12px] leading-4 text-[var(--text-tertiary)]">{subtitle}</span>
           )}
         </span>
         {trailingText && (
