@@ -1,4 +1,5 @@
 import { apiRequest } from "@/services/apiClient";
+import { useAuthStore } from "@/store/useAuthStore";
 import {
   LanguageOptionSchema,
   TranslationResponseSchema,
@@ -6,6 +7,13 @@ import {
   type TranslationResponse,
 } from "@/types/api";
 import { z } from "zod";
+
+const LEGACY_LANG_ALIASES: Record<string, string> = {
+  iw: "he",
+  jw: "jv",
+  tl: "fil",
+  "zh-CN": "zh",
+};
 
 export const TRANSLATION_LANGUAGES: LanguageOption[] = [
   { code: "en", name: "English", nativeName: "English" },
@@ -34,21 +42,42 @@ export const translationService = {
     toLang: string,
     messageId?: string
   ): Promise<TranslationResponse> {
-    return apiRequest(
-      "/translate",
-      {
-        method: "POST",
-        body: {
-          text,
-          fromLang,
-          toLang,
-          sourceLang: fromLang,
-          targetLang: toLang,
-          messageId,
-        },
-      },
-      TranslationResponseSchema
-    );
+    const isDevLocal =
+      process.env.NODE_ENV !== "production" &&
+      useAuthStore.getState().accessToken === "dev-mahi-token";
+
+    if (!isDevLocal) {
+      try {
+        return await apiRequest(
+          "/translate",
+          {
+            method: "POST",
+            body: {
+              text,
+              fromLang,
+              toLang,
+              sourceLang: fromLang,
+              targetLang: toLang,
+              messageId,
+            },
+          },
+          TranslationResponseSchema
+        );
+      } catch (err) {
+        if (process.env.NODE_ENV === "production") throw err;
+      }
+    }
+
+    const res = await fetch("/api/dev-translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, fromLang, toLang }),
+    });
+    if (!res.ok) {
+      throw new Error(`Translation failed (${res.status})`);
+    }
+    const json = await res.json();
+    return TranslationResponseSchema.parse(json);
   },
 
   async translateBatch(
@@ -71,7 +100,12 @@ export const translationService = {
         { method: "GET" },
         z.array(LanguageOptionSchema)
       );
-      return langs.length > 0 ? langs : TRANSLATION_LANGUAGES;
+      if (langs.length === 0) return TRANSLATION_LANGUAGES;
+      const codes = new Set(langs.map((l) => l.code));
+      return langs.filter((l) => {
+        const canonical = LEGACY_LANG_ALIASES[l.code];
+        return !canonical || !codes.has(canonical);
+      });
     } catch {
       return TRANSLATION_LANGUAGES;
     }

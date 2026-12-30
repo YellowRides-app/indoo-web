@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
+import { isDevLocalSession } from "@/services/apiClient";
+import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
 import { allViewed, readMutedStatusUsers, statusApi } from "@/components/status/statusApi";
 import { fetchCallHistory } from "@/components/calls/callApi";
@@ -25,6 +27,8 @@ export function useNavBadges() {
   useEffect(() => {
     let alive = true;
     const refresh = async () => {
+      const auth = useAuthStore.getState();
+      if (!auth.isHydrated || !auth.accessToken || isDevLocalSession()) return;
       const st = useChatStore.getState();
       if (st.activeNavTab === "calls") {
         window.localStorage.setItem(CALLS_SEEN_KEY, String(Date.now()));

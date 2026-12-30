@@ -14,6 +14,7 @@ import { ChatMediaScreen } from "@/components/chat/info/ChatMediaScreen";
 import { ChatThemeScreen } from "@/components/chat/info/ChatThemeScreen";
 import { ClearChatDialog, MuteSheet } from "@/components/chat/info/infoActions";
 import { DESTRUCTIVE, InfoScreen, SectionCard, SectionItem } from "@/components/chat/info/InfoUi";
+import { DpViewerModal } from "@/components/common/DpViewerModal";
 import type { InfoRoute } from "@/components/chat/info/routes";
 
 /**
@@ -92,7 +93,7 @@ export function ChatInfoDrawer({
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", damping: 30, stiffness: 300 }}
-            className="fixed right-0 top-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] min-[600px]:w-[420px] min-[600px]:border-l min-[600px]:border-[var(--appbar-border)]"
+            className="fixed right-0 top-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-[var(--shadow-modal)] min-[600px]:w-[min(420px,88vw)] min-[600px]:border-l min-[600px]:border-[var(--appbar-border)]"
           >
             {/* The root stays mounted under pushed screens (keeps its scroll and state). */}
             <div className={top ? "hidden" : "flex h-full min-h-0 flex-col"}>
@@ -148,10 +149,18 @@ export function ChatInfoDrawer({
 function ChannelInfo({ chat, onClose, push }: { chat: LocalChat; onClose: () => void; push: (r: InfoRoute) => void }) {
   const t = useT();
   const [sheet, setSheet] = useState<"mute" | "clear" | null>(null);
+  const [dpOpen, setDpOpen] = useState(false);
   return (
     <InfoScreen title={t("web_channel_info_title", undefined, "Channel Info")} onBack={onClose}>
       <div className="flex flex-col items-center px-4 pb-4 pt-2 text-center">
-        <GroupAvatar url={chat.avatarUrl?.startsWith("http") ? chat.avatarUrl : ""} size={104} />
+        <button
+          type="button"
+          aria-label={chat.title}
+          onClick={() => chat.avatarUrl && setDpOpen(true)}
+          className="indoo-pressable cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+        >
+          <GroupAvatar url={chat.avatarUrl || ""} size={104} />
+        </button>
         <h3 className="mt-5 px-6 text-[20px] font-bold">{chat.title}</h3>
         {chat.subtitle && <p className="mt-2 text-[13px] text-[var(--text-secondary)]">{chat.subtitle}</p>}
       </div>
@@ -170,6 +179,12 @@ function ChannelInfo({ chat, onClose, push }: { chat: LocalChat; onClose: () => 
       </SectionCard>
       <MuteSheet chat={chat} open={sheet === "mute"} onClose={() => setSheet(null)} />
       <ClearChatDialog chatId={chat.id} open={sheet === "clear"} onClose={() => setSheet(null)} />
+      <DpViewerModal
+        open={dpOpen}
+        onClose={() => setDpOpen(false)}
+        name={chat.title}
+        src={chat.avatarUrl || null}
+      />
     </InfoScreen>
   );
 }

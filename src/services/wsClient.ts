@@ -1,13 +1,15 @@
 import { officialService } from "@/services/officialService";
-import { indooDb } from "@/db/indooDb";
+import { indooDb, purgeDisappearingMessages } from "@/db/indooDb";
 import { attemptTokenRefresh } from "@/services/apiClient";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
 import { markCallHandedOff } from "@/store/useGroupCallStore";
 import { chatService } from "@/services/chatService";
+import { reactionSync } from "@/services/reactionSync";
 import { setUserReaction } from "@/lib/reactions";
 import { applySignalToLocal, normalizeWsMessage, signalExtraOf } from "@/services/messageCodec";
 import { signalService } from "@/services/signal/signalService";
+import { loadPhoneHistory } from "@/services/historySync";
 import { soundService } from "@/services/soundService";
 import { notifyIncomingCall, notifyMessage } from "@/components/settings/notifications";
 import {
@@ -52,6 +54,7 @@ class IndooWebSocketClient {
   private ws: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private expiryTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectAttempts = 0;
   private connecting = false;
   private intentionallyClosed = false;
@@ -102,6 +105,11 @@ class IndooWebSocketClient {
 
   async connect() {
     if (typeof window === "undefined") return;
+    if (!this.expiryTimer) {
+      const purge = () => void purgeDisappearingMessages().catch(() => undefined);
+      purge();
+      this.expiryTimer = setInterval(purge, 15_000);
+    }
     if (this.connecting) return;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
@@ -139,6 +147,7 @@ class IndooWebSocketClient {
         this.reconnectAttempts = 0;
         useChatStore.getState().setWsStatus("connected");
         this.startHeartbeat();
+        reactionSync.onConnected((p) => this.send(p));
 
         // Subscribe to online presence for known contacts
         const contacts = await indooDb.contacts.toArray();
@@ -150,6 +159,7 @@ class IndooWebSocketClient {
         // Replay any offline queued messages and catch up missed frames/status ticks
         chatService.flushOutbox().catch(() => undefined);
         chatService.syncChats().catch(() => undefined);
+        void loadPhoneHistory();
         const activeId = useChatStore.getState().activeChatId;
         if (activeId) {
           chatService.syncMessages(activeId).catch(() => undefined);
@@ -167,6 +177,7 @@ class IndooWebSocketClient {
       socket.onclose = (ev) => {
         this.stopHeartbeat();
         this.ws = null;
+        reactionSync.onDisconnected();
         if (ev.code === 4001) {
           useChatStore.getState().setSessionReplacedNotice("Session replaced on another device.");
           useAuthStore.getState().clearAuth();
@@ -198,6 +209,8 @@ class IndooWebSocketClient {
       this.reconnectTimer = null;
     }
     this.stopHeartbeat();
+    if (this.expiryTimer) clearInterval(this.expiryTimer);
+    this.expiryTimer = null;
     if (this.ws) {
       this.ws.close();
       this.ws = null;
@@ -355,6 +368,7 @@ class IndooWebSocketClient {
             this.sendReadAck(localMsg.conversationId, localMsg.bucket, [localMsg.id]);
           }
         }
+        await reactionSync.onMessagesStored().catch(() => undefined);
       }
       return;
     }
@@ -380,10 +394,14 @@ class IndooWebSocketClient {
         const msgId = st.data.messageId || st.data.message_id;
         if (msgId) {
           const applyStatus = async () => {
-            const existing = await indooDb.messages.get(msgId);
+            const existing = (await indooDb.messages.get(msgId)) ??
+              (st.data.client_message_id ? await indooDb.messages.get(st.data.client_message_id) : undefined);
             if (!existing) return false;
+            if (st.data.status === 0 && st.data.disappearingAt !== undefined) {
+              await indooDb.messages.update(existing.id, { disappearingAt: st.data.disappearingAt });
+            }
             if (st.data.status > existing.status) {
-              await indooDb.messages.update(msgId, { status: st.data.status });
+              await indooDb.messages.update(existing.id, { status: st.data.status });
             }
             return true;
           };
@@ -419,39 +437,27 @@ class IndooWebSocketClient {
       return;
     }
 
-    // Phone protocol (chat_controller.dart): a toggle relayed by the gateway.
-    // messageId is the sender's client id; in 1:1 chats conversationId is the
-    // reacting user's id (the server rewrites it to the recipient's view).
-    if (type === "MESSAGE_REACTION" || type === "message_reaction") {
-      // The gateway sends payload as a JSON string; a peer frame may send an object.
+    // Reliable reaction sync frames (REACTION_STORED / REACTION_SYNC_DONE / REACTION_ACK / MESSAGE_REACTION).
+    if (
+      type === "MESSAGE_REACTION" ||
+      type === "message_reaction" ||
+      type === "REACTION_STORED" ||
+      type === "REACTION_SYNC_DONE" ||
+      (type === "ERROR" && parsed.code === "UNKNOWN_TYPE")
+    ) {
       const rawP = parsed.payload;
       let p: Record<string, unknown> = parsed;
       if (typeof rawP === "string") {
         try {
           p = JSON.parse(rawP) as Record<string, unknown>;
         } catch {
-          return;
+          p = parsed;
         }
       } else if (rawP && typeof rawP === "object") {
         p = rawP as Record<string, unknown>;
       }
-      const mid = typeof p.messageId === "string" ? p.messageId : "";
-      const emoji = typeof p.emoji === "string" ? p.emoji : "";
-      const uid = typeof p.userId === "string" ? p.userId : "";
-      if (!mid || !emoji || !uid || emoji.startsWith("poll:")) return;
-      const msg =
-        (await indooDb.messages.get(mid)) ??
-        (await indooDb.messages.where("clientMessageId").equals(mid).first());
-      if (!msg) return;
-      const had = (msg.reactions?.[emoji] ?? []).includes(uid);
-      const next: Record<string, string[]> = {};
-      for (const [e, users] of Object.entries(msg.reactions ?? {})) {
-        const kept = users.filter((u) => u !== uid);
-        if (kept.length > 0) next[e] = kept;
-      }
-      if (!had) next[emoji] = [...(next[emoji] ?? []), uid];
-      await indooDb.messages.update(msg.id, { reactions: next });
-      return;
+      const handled = await reactionSync.onFrame(type, parsed, p);
+      if (handled) return;
     }
 
     if (type === "message.reaction.added") {
@@ -737,6 +743,17 @@ class IndooWebSocketClient {
       const gid = (parsed.groupId || parsed.conversationId) as string | undefined;
       if (gid && store.activeChatId === gid) {
         chatService.syncMessages(gid, "group").catch(() => undefined);
+      }
+      return;
+    }
+
+    // Old messages from my phone, sent once after this browser was linked.
+    if (type === "device_sync") {
+      const p = innerPayload(parsed);
+      if (typeof p?.messageId !== "string" || typeof p.ciphertext !== "string") return;
+      if (await signalService.takeDeviceSync(p.messageId, p.ciphertext)) {
+        this.sendDeliveryAck(p.messageId, "", 0);
+        await loadPhoneHistory();
       }
       return;
     }

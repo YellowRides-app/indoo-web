@@ -54,7 +54,11 @@ export function previewForMeta(parsed: RichMessageMeta): string {
                       ? parsed.contactName || "Contact"
                       : parsed.kind === "poll"
                         ? `Poll: ${parsed.pollQuestion || "Vote"}`
-                        : "")
+                        : parsed.kind === "view_once"
+                          ? parsed.viewOnce?.video
+                            ? "Video"
+                            : "Photo"
+                          : "")
   );
 }
 
@@ -65,12 +69,35 @@ export function encodeRichPayload(meta: RichMessageMeta): string {
     meta.kind === "text" &&
     !meta.replyTo &&
     !meta.translatedTo &&
-    !meta.forwarded
+    !meta.forwarded &&
+    !meta.statusReply &&
+    !meta.statusReplyText
   ) {
     return encodeCiphertext(meta.text ?? "");
   }
   return encodeCiphertext(`${ENVELOPE_PREFIX}${JSON.stringify(meta)}`);
 }
+
+const KNOWN_MESSAGE_TYPES = new Set<MessageContentType>([
+  "text",
+  "image",
+  "media_album",
+  "video",
+  "document",
+  "audio",
+  "voice_note",
+  "sticker",
+  "gif",
+  "contact",
+  "location",
+  "live_location",
+  "poll",
+  "system",
+  "undecryptable",
+  "unsupported",
+  "status_reply",
+  "view_once",
+]);
 
 export function decodeRichPayload(ciphertext: string): {
   decodedText: string;
@@ -88,10 +115,11 @@ export function decodeRichPayload(ciphertext: string): {
   if (plain.startsWith(ENVELOPE_PREFIX)) {
     try {
       const parsed = JSON.parse(plain.slice(ENVELOPE_PREFIX.length)) as RichMessageMeta;
+      const resolvedType: MessageContentType = KNOWN_MESSAGE_TYPES.has(parsed.kind) ? parsed.kind : "unsupported";
       const previewText = previewForMeta(parsed);
       return {
         decodedText: previewText,
-        contentType: parsed.kind || "text",
+        contentType: resolvedType,
         meta: parsed,
       };
     } catch {
@@ -169,6 +197,7 @@ export function normalizeRestMessage(raw: RawMessage): LocalMessage {
     status: raw.status ?? 0,
     bucket: raw.bucket ?? 0,
     createdAt,
+    disappearingAt: raw.disappearing_at ?? null,
     editedAt: raw.editedAt ?? null,
     isEdited: Boolean(raw.editedAt),
     isDeleted: Boolean(raw.isDeleted),
@@ -270,7 +299,8 @@ export function normalizeWsMessage(payload: WsMessageCreatedPayload): LocalMessa
     mediaKey: payload.mediaKey ?? null,
     status: 1,
     bucket: payload.bucket ?? 0,
-    createdAt: Date.now(),
+    createdAt: payload.timestamp ?? Date.now(),
+    disappearingAt: payload.disappearingAt ?? null,
   };
 }
 

@@ -12,7 +12,7 @@ interface PollModalProps {
     question: string;
     options: string[];
     allowMultipleAnswers: boolean;
-    isAnonymous: boolean;
+    isAnonymous?: boolean;
   }) => Promise<void>;
 }
 
@@ -147,7 +147,7 @@ export function PollModal({ open, onOpenChange, onCreatePoll }: PollModalProps) 
               )}
             </div>
 
-            <div className="space-y-2 rounded-[16px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-3">
+            <div className="rounded-[16px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-3">
               <label className="flex cursor-pointer items-center justify-between text-[13px]">
                 <span>{t("chat_allow_multiple_answers")}</span>
                 <input

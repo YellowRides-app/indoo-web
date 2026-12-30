@@ -12,6 +12,7 @@
  * simply triggers a new offer.
  */
 import { wsClient } from "@/services/wsClient";
+import { applySenderVideoQuality, type CallQuality } from "@/components/calls/livekitOptions";
 
 export type MeshSignal =
   | { kind: "description"; description: RTCSessionDescriptionInit }
@@ -212,6 +213,17 @@ export class MeshSession {
       if (sender) void sender.replaceTrack(track);
       else if (p.tracksAdded) p.pc.addTrack(track, this.localStream);
     });
+  }
+
+  /** Apply video quality bitrate parameters across every connected peer sender. */
+  async applyVideoQuality(q: CallQuality) {
+    const tasks: Array<Promise<void>> = [];
+    this.peers.forEach((p) => {
+      p.pc.getSenders().forEach((s) => {
+        if (s.track?.kind === "video") tasks.push(applySenderVideoQuality(s, q));
+      });
+    });
+    await Promise.all(tasks);
   }
 
   drop(userId: string) {

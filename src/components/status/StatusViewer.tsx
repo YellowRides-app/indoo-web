@@ -13,6 +13,7 @@ import {
   isMediaStatus,
   isVideoStatus,
   musicLabel,
+  rememberSeenOwnStatus,
   statusApi,
   statusBackground,
   statusTimeLabel,
@@ -57,7 +58,8 @@ export function myViewerUser(statuses: StatusItem[], name: string, avatarUrl?: s
   };
 }
 
-const SEGMENT_MS = 5000;
+const SEGMENT_MS = 8000;
+const QUICK_STATUS_REACTIONS = ["🔥", "😍", "😂", "👏", "💯"] as const;
 
 /**
  * Full-screen story viewer (phone: status_viewer_screen.dart): progress bars,
@@ -90,12 +92,16 @@ export function StatusViewer({
   const [videoMs, setVideoMs] = useState<number | null>(null);
   const [reply, setReply] = useState("");
   const [replyFocused, setReplyFocused] = useState(false);
+  const [bottomHovered, setBottomHovered] = useState(false);
+  const [sendingReply, setSendingReply] = useState(false);
+  const [replyNotice, setReplyNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const [likePulse, setLikePulse] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [viewersOpen, setViewersOpen] = useState(false);
   const [confirm, setConfirm] = useState<"none" | "report" | "delete">("none");
-  const [viewers, setViewers] = useState<Viewer[] | null>(null);
+  const [viewers, setViewers] = useState<{ viewers: Viewer[]; readReceiptsEnabled: boolean } | null>(null);
+  const replyInputRef = useRef<HTMLInputElement | null>(null);
   const [viewersError, setViewersError] = useState(false);
 
   const reported = useRef(new Set<string>());
@@ -111,7 +117,16 @@ export function StatusViewer({
   const musicSrc = useAuthedSrc(segment?.music?.audioUrl ?? null);
   const { shown: avatarSrc, broken: avatarBroken, onImgError: onAvatarError } = useAvatarSrc(user?.imageUrl ?? null);
 
-  const holding = paused || replyFocused || menuOpen || viewersOpen || confirm !== "none";
+  const holding =
+    paused ||
+    replyFocused ||
+    bottomHovered ||
+    reply.trim().length > 0 ||
+    replyNotice !== null ||
+    sendingReply ||
+    menuOpen ||
+    viewersOpen ||
+    confirm !== "none";
 
   const durationMs = (() => {
     if (isVideo && videoMs) return Math.min(30000, Math.max(1000, videoMs));
@@ -177,14 +192,17 @@ export function StatusViewer({
     if (progress >= 1) nextSegment();
   }, [progress, nextSegment]);
 
-  // Seen receipt. My own statuses are only remembered locally (greys the
-  // "My status" ring); the server gets no view from the owner.
+  // Seen receipt: mark own statuses seen locally (for grey ring), and report feed views to server.
   useEffect(() => {
     if (!user || !segment?.id) return;
     if (reported.current.has(segment.id)) return;
     reported.current.add(segment.id);
-    if (user.isMine) statusApi.rememberOwnViewed(segment.id);
-    else void statusApi.markViewed(segment.id);
+    if (user.isMine) {
+      rememberSeenOwnStatus(segment.id);
+      onViewed(segment.id);
+      return;
+    }
+    void statusApi.markViewed(segment.id);
     onViewed(segment.id);
   }, [user, segment?.id, onViewed]);
 
@@ -239,8 +257,19 @@ export function StatusViewer({
 
   if (!user || !segment) return null;
 
-  const sendToOwner = async (text: string) => {
-    if (!user.userId) return;
+  const showReplyNotice = (kind: "ok" | "err", text: string) => {
+    setReplyNotice({ kind, text });
+    window.setTimeout(() => {
+      setReplyNotice((cur) => (cur?.text === text && cur.kind === kind ? null : cur));
+    }, 3500);
+  };
+
+  const sendToOwner = async (text: string): Promise<boolean> => {
+    if (!user.userId) {
+      showReplyNotice("err", t("status_could_not_send_try_again"));
+      return false;
+    }
+    setSendingReply(true);
     try {
       const chat = await chatService.createDirectConversation(user.userId);
       // Same shape as the phone's status reply (a normal chat message with meta.statusReply).
@@ -255,36 +284,43 @@ export function StatusViewer({
           bg: isText && segment.backgroundColor ? segment.backgroundColor : null,
         },
       });
-    } catch {
-      showToast(t("status_could_not_send_try_again"));
+      showReplyNotice("ok", t("status_reply_sent", undefined, "Reply sent"));
+      return true;
+    } catch (err) {
+      const errMsg = err instanceof Error && err.message ? err.message : t("status_could_not_send_try_again");
+      showReplyNotice("err", errMsg);
+      return false;
+    } finally {
+      setSendingReply(false);
     }
   };
 
   const sendReply = async () => {
+    if (sendingReply) return;
     const text = reply.trim();
     if (!text) return;
-    setReply("");
-    (document.activeElement as HTMLElement | null)?.blur();
-    await sendToOwner(text);
+    const sent = await sendToOwner(text);
+    if (sent) {
+      setReply("");
+      setReplyFocused(false);
+      replyInputRef.current?.blur();
+    }
   };
 
-  // The heart reacts to the status itself (the owner sees it in "Seen by");
-  // unlike a typed reply it is not sent into the chat. Tap again to undo.
-  const isLiked = liked[segment.id] ?? Boolean(segment.myReaction);
   const like = async () => {
-    const id = segment.id;
-    const next = !isLiked;
-    setLiked((m) => ({ ...m, [id]: next }));
-    if (next) {
-      setLikePulse(true);
-      window.setTimeout(() => setLikePulse(false), 200);
-    }
+    if (sendingReply) return;
+    const isCurrentlyLiked = liked[segment.id] ?? Boolean(segment.myReaction);
+    const nextLiked = !isCurrentlyLiked;
+    setLiked((m) => ({ ...m, [segment.id]: nextLiked }));
+    setLikePulse(true);
+    window.setTimeout(() => setLikePulse(false), 200);
     try {
-      await statusApi.react(id, next ? "❤️" : null);
-      segment.myReaction = next ? "❤️" : null;
+      await statusApi.react(segment.id, nextLiked ? "❤️" : null);
+      if (nextLiked) {
+        await sendToOwner("❤️");
+      }
     } catch {
-      setLiked((m) => ({ ...m, [id]: !next }));
-      showToast(t("status_could_not_send_try_again"));
+      setLiked((m) => ({ ...m, [segment.id]: isCurrentlyLiked }));
     }
   };
 
@@ -311,7 +347,7 @@ export function StatusViewer({
   };
 
   const muted = mutedIds.includes(user.userId);
-  const viewCount = viewers ? viewers.length : segment.viewCount;
+  const viewCount = viewers ? viewers.viewers.length : segment.viewCount;
 
   // Tap = left third back / else forward; hold = pause.
   const onPointerDown = (e: React.PointerEvent) => {
@@ -350,7 +386,7 @@ export function StatusViewer({
         >
           <Dialog.Title className="sr-only">{user.isMine ? "My status" : user.name}</Dialog.Title>
           <div
-            className="relative mx-auto h-full w-full max-w-[560px] select-none overflow-hidden"
+            className="relative mx-auto h-full w-full max-w-[560px] overflow-hidden"
             onPointerDown={onPointerDown}
             onPointerUp={onPointerUp}
             onPointerCancel={() => {
@@ -362,10 +398,18 @@ export function StatusViewer({
             {/* Background */}
             {isText ? (
               <div
-                className="absolute inset-0 flex items-center justify-center px-10"
+                className="relative h-full w-full select-none overflow-hidden px-10"
                 style={{ backgroundColor: statusBackground(segment) }}
               >
-                <p className="whitespace-pre-wrap break-words text-center" style={statusFontStyle(segment.fontStyle, 32)}>
+                <p
+                  className="absolute w-[84%] whitespace-pre-wrap break-words text-center"
+                  style={{
+                    ...statusFontStyle(segment.fontStyle, 32),
+                    left: `${segment.textX ?? 50}%`,
+                    top: `${segment.textY ?? 50}%`,
+                    transform: "translate(-50%, -50%)",
+                  }}
+                >
                   {segment.textContent}
                 </p>
               </div>
@@ -427,7 +471,12 @@ export function StatusViewer({
             </div>
 
             {/* Header */}
-            <div data-no-tap className="absolute inset-x-4 top-[32px] flex items-center">
+            <div
+              data-no-tap
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+              className="absolute inset-x-4 top-[32px] z-10 flex items-center"
+            >
               <button
                 type="button"
                 onClick={close}
@@ -463,7 +512,7 @@ export function StatusViewer({
                 </button>
               ) : (
                 user.userId && (
-                  <button aria-label={t("web_a11y_more_options", undefined, "More options")}
+                  <button
                     type="button"
                     onClick={() => setMenuOpen(true)}
                     className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"
@@ -475,7 +524,46 @@ export function StatusViewer({
             </div>
 
             {/* Bottom bar */}
-            <div data-no-tap className="absolute inset-x-4 bottom-4 pb-[env(safe-area-inset-bottom)]">
+            <div
+              data-no-tap
+              onPointerEnter={() => setBottomHovered(true)}
+              onPointerLeave={() => setBottomHovered(false)}
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className="absolute inset-x-4 bottom-4 z-20 pb-[env(safe-area-inset-bottom)]"
+            >
+              {replyNotice && (
+                <div className="mb-2 flex justify-center">
+                  <span
+                    role="status"
+                    className={`indoo-reveal rounded-full px-3.5 py-1 text-[12px] font-semibold text-white shadow-lg ${
+                      replyNotice.kind === "err" ? "bg-red-600/90" : "bg-emerald-600/90"
+                    }`}
+                  >
+                    {replyNotice.text}
+                  </span>
+                </div>
+              )}
+              {!user.isMine && !user.isOfficial && replyFocused && (
+                <div className="indoo-reveal mb-2.5 flex items-center justify-center gap-2">
+                  {QUICK_STATUS_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      disabled={sendingReply}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        void statusApi.react(segment.id, emoji).catch(() => undefined);
+                        void sendToOwner(emoji);
+                      }}
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/55 text-[18px] backdrop-blur-md transition hover:scale-110 hover:bg-black/75 active:scale-95 disabled:opacity-40"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
               {user.isMine ? (
                 <div className="flex justify-center">
                   <button
@@ -488,41 +576,71 @@ export function StatusViewer({
                   </button>
                 </div>
               ) : user.isOfficial ? null : (
-                <div className="flex items-center gap-4">
-                  <div className="flex min-w-0 flex-1 items-center rounded-full border border-white/25 bg-white/15 backdrop-blur-md">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void sendReply();
+                  }}
+                  className="flex items-center gap-3 sm:gap-4"
+                >
+                  <div
+                    onClick={() => replyInputRef.current?.focus()}
+                    className={`flex min-w-0 flex-1 cursor-text items-center rounded-full border backdrop-blur-md transition ${
+                      replyFocused
+                        ? "border-white/80 bg-black/55 ring-2 ring-white/30"
+                        : "border-white/25 bg-white/15 hover:border-white/45"
+                    }`}
+                  >
                     <input
+                      ref={replyInputRef}
+                      type="text"
                       value={reply}
+                      autoComplete="off"
+                      aria-label={t("chat_action_reply")}
                       onChange={(e) => setReply(e.target.value)}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Escape") {
+                          e.currentTarget.blur();
+                        }
+                      }}
                       onFocus={() => setReplyFocused(true)}
                       onBlur={() => setReplyFocused(false)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void sendReply();
-                      }}
-                      placeholder={t("chat_action_reply")}
-                      className="min-w-0 flex-1 bg-transparent px-5 py-3 text-[15px] text-white outline-none placeholder:text-white/60"
+                      placeholder={replyFocused ? "Type a reply & press Enter..." : t("chat_action_reply")}
+                      className="min-w-0 flex-1 select-text bg-transparent px-5 py-3 text-[15px] text-white outline-none placeholder:text-white/60"
                     />
-                    {reply.trim() && (
-                      <button aria-label={t("chat_send", undefined, "Send")} type="button" onClick={() => void sendReply()} className="mr-2 p-2">
-                        <Send size={20} color="#fff" />
-                      </button>
-                    )}
+                    <button
+                      type="submit"
+                      disabled={!reply.trim() || sendingReply}
+                      aria-label={t("web_send", undefined, "Send reply")}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.preventDefault()}
+                      className={`mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition disabled:opacity-40 ${
+                        reply.trim() ? "bg-[var(--primary)] hover:bg-[var(--primary-dark)]" : "hover:bg-white/15"
+                      }`}
+                    >
+                      <Send size={18} color="#fff" />
+                    </button>
                   </div>
-                  <button aria-label={t("web_a11y_like", undefined, "Like")}
+                  <button
                     type="button"
+                    aria-label={t("web_like", undefined, "Like status")}
+                    disabled={sendingReply}
                     onClick={() => void like()}
                     className="rounded-full p-2 transition-transform duration-200"
                     style={{
                       transform: likePulse ? "scale(1.5)" : "scale(1)",
-                      backgroundColor: isLiked ? "rgba(244,67,54,0.2)" : "transparent",
+                      backgroundColor: (liked[segment.id] ?? Boolean(segment.myReaction)) ? "rgba(244,67,54,0.2)" : "transparent",
                     }}
                   >
                     <Heart
                       size={22}
-                      variant={isLiked ? "Bold" : "Linear"}
-                      color={isLiked ? "#F44336" : "#fff"}
+                      variant={(liked[segment.id] ?? Boolean(segment.myReaction)) ? "Bold" : "Linear"}
+                      color={(liked[segment.id] ?? Boolean(segment.myReaction)) ? "#F44336" : "#fff"}
                     />
                   </button>
-                </div>
+                </form>
               )}
             </div>
           </div>
@@ -552,20 +670,25 @@ export function StatusViewer({
 
           {/* "Seen by" */}
           <BottomSheet open={viewersOpen} onClose={() => setViewersOpen(false)} title="Seen by">
-            <div className="px-4 pb-1 pt-2">
+            <div className="px-4 pb-4 pt-2">
               {viewersError ? (
                 <p className="p-4 text-[15px]">{t("status_could_not_load_viewers")}</p>
               ) : !viewers ? (
                 <div className="flex justify-center p-6">
                   <span className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--primary)]/30 border-t-[var(--primary)]" />
                 </div>
+              ) : !viewers.readReceiptsEnabled ? (
+                <div className="space-y-1.5 py-2">
+                  <p className="text-[15px] font-bold">{t("status_receipts_off")}</p>
+                  <p className="text-[13px] text-[var(--text-secondary)]">{t("status_receipts_off_note")}</p>
+                </div>
               ) : (
                 <>
                   <p className="text-[15px] font-bold">
-                    {viewers.length === 0 ? "No views yet" : `Seen by ${viewers.length}`}
+                    {viewers.viewers.length === 0 ? "No Views Yet" : `Seen by ${viewers.viewers.length}`}
                   </p>
                   <div className="mt-2">
-                    {viewers.map((v) => (
+                    {viewers.viewers.map((v) => (
                       <div key={v.userId} className="flex items-center gap-4 py-2">
                         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bg-secondary)] text-[15px]">
                           {(v.displayName.trim()[0] ?? "?").toUpperCase()}
@@ -574,7 +697,6 @@ export function StatusViewer({
                           <p className="truncate text-[15px]">{v.displayName}</p>
                           <p className="text-[12px] text-[var(--text-secondary)]">{statusTimeLabel(v.viewedAt)}</p>
                         </div>
-                        {v.reaction && <span className="ml-auto text-[20px]">{v.reaction}</span>}
                       </div>
                     ))}
                   </div>

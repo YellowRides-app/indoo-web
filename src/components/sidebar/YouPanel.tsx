@@ -20,8 +20,11 @@ import {
 import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore, type SettingsTab } from "@/store/useChatStore";
 import { authService } from "@/services/authService";
-import { apiRequest } from "@/services/apiClient";
+import { apiRequest, isDevLocalSession } from "@/services/apiClient";
+import { getDevSubscription } from "@/services/devLocalData";
 import { Avatar } from "@/components/common/Avatar";
+import { DpViewerModal } from "@/components/common/DpViewerModal";
+import { requestEditProfile } from "@/components/settings/ProfileEditScreen";
 import { money, type SubscriptionStatus } from "@/components/settings/SubscriptionScreen";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -68,14 +71,22 @@ export function YouPanel() {
   const [plan, setPlan] = useState<SubscriptionStatus | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [showPlan, setShowPlan] = useState(false);
+  const [dpOpen, setDpOpen] = useState(false);
   const appLang = useChatStore((s) => s.appLang);
+  const myAvatar = user?.avatarUrl || user?.avatarThumbnailUrl;
+  const myDisplayName = user?.displayName || t("common_user_name", undefined, "User");
 
   // Like the phone (refreshCurrentUser on open): pick up name/phone changes.
   useEffect(() => {
+    if (isDevLocalSession()) return;
     void authService.hydrateCurrentUser();
   }, []);
 
   useEffect(() => {
+    if (isDevLocalSession()) {
+      setPlan(getDevSubscription());
+      return;
+    }
     apiRequest<SubscriptionStatus>("/api/v1/subscription", { method: "GET" })
       .then((p) => setPlan(p ?? null))
       .catch(() => setPlan(null));
@@ -198,10 +209,21 @@ export function YouPanel() {
           onKeyDown={(e) => e.key === "Enter" && openSettingsDrawer("profile")}
           className="indoo-pressable mx-4 mt-5 flex cursor-pointer items-center gap-5 rounded-[12px] py-1 min-[600px]:hidden"
         >
-          <Avatar name={user?.displayName || ""} src={user?.avatarUrl || user?.avatarThumbnailUrl} size="xl" fallback="plain" />
+          <button
+            type="button"
+            aria-label={myDisplayName}
+            onClick={(e) => {
+              if (!myAvatar) return;
+              e.stopPropagation();
+              setDpOpen(true);
+            }}
+            className="indoo-pressable rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+          >
+            <Avatar name={user?.displayName || ""} src={myAvatar} size="xl" fallback="plain" />
+          </button>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[22px] font-semibold text-[var(--text-primary)]">
-              {user?.displayName || t("common_user_name", undefined, "User")}
+              {myDisplayName}
             </p>
             <p className="mt-1 truncate text-[14px] text-[var(--text-secondary)]">{formatPhone(user?.phone)}</p>
           </div>
@@ -210,16 +232,26 @@ export function YouPanel() {
 
         {/* Wide profile card (_buildWideProfilePane) */}
         <div className="mx-4 mt-4 hidden flex-col items-center rounded-[24px] bg-[color-mix(in_srgb,var(--bg-secondary)_35%,transparent)] p-6 min-[600px]:flex">
-          <Avatar name={user?.displayName || ""} src={user?.avatarUrl || user?.avatarThumbnailUrl} size="xl" fallback="plain" />
+          <button
+            type="button"
+            aria-label={myDisplayName}
+            onClick={() => myAvatar ? setDpOpen(true) : openSettingsDrawer("profile")}
+            className="indoo-pressable cursor-pointer rounded-full transition hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+          >
+            <Avatar name={user?.displayName || ""} src={myAvatar} size="xl" fallback="plain" />
+          </button>
           <p className="mt-4 max-w-full truncate text-center text-[22px] font-bold text-[var(--text-primary)]">
-            {user?.displayName || t("common_user_name", undefined, "User")}
+            {myDisplayName}
           </p>
           <p className="mt-1 text-[15px] text-[var(--text-secondary)]">{formatPhone(user?.phone)}</p>
           <div className="mt-5 flex items-center justify-center gap-3">
             {statCard}
-            <button
+          <button
               type="button"
-              onClick={() => openSettingsDrawer("profile")}
+              onClick={() => {
+                requestEditProfile();
+                openSettingsDrawer("profile");
+              }}
               className="indoo-pressable inline-flex items-center gap-2 rounded-[12px] border border-[color-mix(in_srgb,var(--primary)_40%,transparent)] px-4 py-3 text-[15px] font-semibold text-[var(--primary)] hover:bg-[var(--badge-primary-bg)]"
             >
               <Edit2 size={20} color="var(--primary)" />
@@ -246,7 +278,9 @@ export function YouPanel() {
           <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
             {plan?.active
               ? `${t("profile_plan_used", { used: plan.charsUsed.toLocaleString() })}${daysLeft == null ? "" : ` · ${t("profile_plan_days_left", { count: daysLeft })}`}`
-              : plan?.available && plan.price ? t("profile_plan_offer", { price: money(plan) }) : t("plan_tagline")}
+              : plan?.available && plan.price
+                ? t("profile_plan_offer", { price: money(plan) })
+                : t("plan_tagline")}
           </p>
           <div className="mt-3 flex gap-2">
             <button
@@ -316,11 +350,24 @@ export function YouPanel() {
           )}
         </div>
 
-        <p className="text-center text-[12px] text-[color-mix(in_srgb,var(--text-tertiary)_60%,transparent)]">{t("profile_from")}</p>
+        <p className="text-center text-[13px] font-medium text-[var(--text-secondary)]">
+          {t("profile_signoff_tagline")}
+        </p>
+        <p className="mt-1 text-center text-[12px] text-[var(--text-tertiary)]">
+          {t("profile_made_in_india")}
+        </p>
+        <p className="mt-4 text-center text-[12px] text-[color-mix(in_srgb,var(--text-tertiary)_60%,transparent)]">{t("profile_from")}</p>
         <p className="mt-1 text-center text-[14px] font-bold text-[color-mix(in_srgb,var(--text-secondary)_80%,transparent)]">
           {t("profile_indochat_team")}
         </p>
       </div>
+      <DpViewerModal
+        open={dpOpen}
+        onClose={() => setDpOpen(false)}
+        name={myDisplayName}
+        subtitle={formatPhone(user?.phone) || undefined}
+        src={myAvatar}
+      />
     </aside>
   );
 }
@@ -338,7 +385,7 @@ export function YouPreferencesPane() {
         <Setting2 size={28} color="color-mix(in srgb, var(--text-primary) 60%, transparent)" />
       </span>
       <span className="text-[15px] text-[var(--text-secondary)]">
-        {t("you_pane_pick_setting", undefined, "Choose a setting on the left to open it here.")}
+        {t("web_you_pick_setting", undefined, "Choose a setting on the left to open it here.")}
       </span>
     </div>
   );

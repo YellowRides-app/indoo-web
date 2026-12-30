@@ -6,7 +6,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -19,10 +19,13 @@ import {
   Smartphone,
 } from "lucide-react";
 import { authService } from "@/services/authService";
+import { syncDevProfileFromServer } from "@/services/devLocalData";
+import { indooDb } from "@/db/indooDb";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/services/apiClient";
 import type { OtpVerifyResponse } from "@/types/api";
 import { ThemeToggle } from "@/components/common/ThemeToggle";
+import { AppLoading } from "@/components/common/AppLoading";
 import { useT } from "@/lib/i18n";
 import { APP_LOCALES } from "@/services/i18nService";
 import { COUNTRIES, dialOf, flagOf } from "@/lib/countries";
@@ -127,6 +130,18 @@ export default function LoginPage() {
     }
   }, [isHydrated, accessToken, router, step]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPageShow = () => {
+      const st = useAuthStore.getState();
+      if (st.isHydrated && st.accessToken && step !== "profile") {
+        router.replace("/chat");
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [router, step]);
+
   // One QR at a time: dev mode runs effects twice, which made several link sessions at once.
   const qrLoading = useRef(false);
   const loadQrCode = useCallback(async () => {
@@ -168,13 +183,13 @@ export default function LoginPage() {
   };
 
   useEffect(() => {
-    if (mode !== "qr") return;
+    if (!isHydrated || (accessToken && step !== "profile") || mode !== "qr") return;
     loadQrCode();
-  }, [mode, loadQrCode]);
+  }, [isHydrated, accessToken, step, mode, loadQrCode]);
 
   // QR Countdown & Auto-refresh
   useEffect(() => {
-    if (mode !== "qr" || qrStatus === "loading") return;
+    if (mode !== "qr" || qrStatus === "loading" || qrStatus === "scanned" || linkWelcome) return;
     const timer = setInterval(() => {
       setQrSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -185,7 +200,7 @@ export default function LoginPage() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [mode, qrStatus]);
+  }, [mode, qrStatus, linkWelcome]);
 
   // Wait for the phone to approve this link (WS /link/{linkId}).
   // t is read through a ref so a late /i18n load doesn't reopen the socket.
@@ -362,15 +377,155 @@ export default function LoginPage() {
     }
   };
 
+  const onDevMahiLogin = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const now = Date.now();
+      const auth = useAuthStore.getState();
+      auth.setKeepSignedIn(true);
+      auth.setTokens("dev-mahi-token", "");
+      const syncedProfile = await syncDevProfileFromServer({
+        userId: "dev-mahi",
+        displayName: "Mahi",
+        phone: "+91 99999 99999",
+        about: "Building IndooChat",
+        preferredLang: "en",
+        avatarUrl: null,
+        avatarThumbnailUrl: null,
+        isProfileComplete: true,
+        lastSeenPrivacy: "contacts",
+        onlinePrivacy: "contacts",
+        aboutPrivacy: "everyone",
+        profilePhotoPrivacy: "everyone",
+        readReceiptsEnabled: true,
+      });
+      auth.setUser(syncedProfile);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("indoochat-cache-owner", "dev-mahi");
+      }
+      await indooDb.chats.bulkPut([
+        {
+          id: "dev-chat-1",
+          kind: "direct",
+          title: "Aarav",
+          peerUserId: "peer-aarav",
+          lastMessagePreview: "Check the new compact delete menu UI!",
+          lastMessageAt: now - 30_000,
+          lastMessageSenderId: "dev-mahi",
+          unreadCount: 0,
+          isPinned: true,
+          isMuted: false,
+          isArchived: false,
+          updatedAt: now,
+        },
+        {
+          id: "dev-chat-2",
+          kind: "group",
+          title: "IndooChat Team",
+          memberCount: 4,
+          lastMessagePreview: "Let's test message actions & delete flow",
+          lastMessageAt: now - 180_000,
+          lastMessageSenderId: "peer-riya",
+          unreadCount: 1,
+          isPinned: false,
+          isMuted: false,
+          isArchived: false,
+          updatedAt: now - 180_000,
+        },
+      ]);
+      await indooDb.messages.bulkPut([
+        {
+          id: "dev-msg-1",
+          clientMessageId: "dev-msg-1",
+          conversationId: "dev-chat-1",
+          senderId: "peer-aarav",
+          senderName: "Aarav",
+          ciphertext: "",
+          decodedText: "Hello Mahi! How are you doing today? Let's test live chat translation.",
+          contentType: "text",
+          messageType: 1,
+          status: 2,
+          bucket: 0,
+          createdAt: now - 150_000,
+        },
+        {
+          id: "dev-msg-1b",
+          clientMessageId: "dev-msg-1b",
+          conversationId: "dev-chat-1",
+          senderId: "peer-aarav",
+          senderName: "Aarav",
+          ciphertext: "",
+          decodedText: "नमस्ते माही! आज मौसम बहुत अच्छा है।",
+          contentType: "text",
+          messageType: 1,
+          status: 2,
+          bucket: 0,
+          createdAt: now - 120_000,
+        },
+        {
+          id: "dev-msg-2",
+          clientMessageId: "dev-msg-2",
+          conversationId: "dev-chat-1",
+          senderId: "dev-mahi",
+          senderName: "Mahi",
+          ciphertext: "",
+          decodedText: "Haan, ab side mein chhota menu aur line-wise delete options aate hain!",
+          contentType: "text",
+          messageType: 1,
+          status: 2,
+          bucket: 0,
+          createdAt: now - 60_000,
+        },
+        {
+          id: "dev-msg-3",
+          clientMessageId: "dev-msg-3",
+          conversationId: "dev-chat-1",
+          senderId: "dev-mahi",
+          senderName: "Mahi",
+          ciphertext: "",
+          decodedText: "Check the new compact delete menu UI!",
+          contentType: "text",
+          messageType: 1,
+          status: 2,
+          bucket: 0,
+          createdAt: now - 30_000,
+        },
+        {
+          id: "dev-msg-4",
+          clientMessageId: "dev-msg-4",
+          conversationId: "dev-chat-2",
+          senderId: "peer-riya",
+          senderName: "Riya",
+          ciphertext: "",
+          decodedText: "Let's test message actions & delete flow",
+          contentType: "text",
+          messageType: 1,
+          status: 2,
+          bucket: 0,
+          createdAt: now - 180_000,
+        },
+      ]);
+      useChatStore.getState().setActiveChatId("dev-chat-1");
+      router.replace("/chat");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!isHydrated || (accessToken && step !== "profile")) {
+    return <AppLoading />;
+  }
+
   return (
-    <div className="chat-canvas relative flex min-h-screen flex-col items-center px-4 pb-8 text-[var(--text-primary)] transition-colors">
-      <header className="relative z-10 flex w-full max-w-6xl items-center justify-between py-5">
-        <div className="flex shrink-0 items-center gap-2 min-[380px]:gap-2.5">
-          <img src="/logo.png" alt="IndooChat" className="h-9 w-9 rounded-[10px] object-contain" />
-          <span className="text-[17px] font-semibold tracking-tight text-[var(--primary)] min-[380px]:text-[20px]">IndooChat</span>
+    <div className="chat-canvas relative flex min-h-dvh flex-col items-center px-3 pb-6 sm:px-4 sm:pb-8 text-[var(--text-primary)] transition-colors">
+      <header className="relative z-10 flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 py-3 sm:py-5">
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <img src="/logo.png" alt="IndooChat" className="h-8 w-8 sm:h-9 sm:w-9 rounded-[10px] object-cover" />
+          <span className="text-[18px] sm:text-[20px] font-semibold tracking-tight text-[var(--primary)]">IndooChat</span>
         </div>
-        <div className="flex items-center gap-2">
-          <label className="indoo-pressable relative inline-flex h-[40px] items-center gap-2 rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] pl-3.5 pr-8 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--chatlist-active)]">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <label className="indoo-pressable relative inline-flex h-[36px] sm:h-[40px] items-center gap-1.5 sm:gap-2 rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] pl-2.5 pr-7 sm:pl-3.5 sm:pr-8 text-[12px] sm:text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--chatlist-active)]">
             <Globe className="h-[18px] w-[18px] text-[var(--primary)]" />
             <select
               aria-label={t("web_choose_language", undefined, "Choose language")}
@@ -395,11 +550,11 @@ export default function LoginPage() {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
-        className={`relative z-10 mt-6 w-full ${mode === "qr" ? "max-w-[1000px]" : "max-w-[560px]"} rounded-[32px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] px-8 py-10 shadow-[var(--shadow-card)] md:px-14 md:py-12`}
+        className={`relative z-10 mt-3 sm:mt-6 w-full ${mode === "qr" ? "max-w-[1000px]" : "max-w-[560px]"} rounded-[24px] sm:rounded-[32px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] px-4 py-6 sm:px-8 sm:py-10 shadow-[var(--shadow-card)] md:px-14 md:py-12`}
       >
-        <div className={mode === "qr" ? "flex flex-col gap-10 md:flex-row md:items-start md:justify-between" : "flex flex-col gap-8"}>
+        <div className={mode === "qr" ? "flex flex-col gap-7 sm:gap-10 md:flex-row md:items-start md:justify-between" : "flex flex-col gap-6 sm:gap-8"}>
           <div className="min-w-0 flex-1">
-            <h1 className="text-[32px] font-normal tracking-tight text-[var(--text-primary)] md:text-[36px]">
+            <h1 className="text-[24px] sm:text-[32px] font-normal tracking-tight text-[var(--text-primary)] md:text-[36px]">
               {mode === "qr"
                 ? t("web_login_scan_title", undefined, "Scan to log in")
                 : t("web_login_phone_title", undefined, "Log in with phone number")}
@@ -459,15 +614,8 @@ export default function LoginPage() {
               </div>
             )}
 
-            <AnimatePresence mode="wait">
-              {mode === "qr" ? (
-                <motion.div
-                  key="qr-panel"
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  className="flex w-full max-w-xs flex-col items-center text-center"
-                >
+            {mode === "qr" ? (
+              <div key="qr-panel" className="flex w-full max-w-xs flex-col items-center text-center">
                   <div className="relative rounded-[4px] bg-white p-1.5">
                     {qrStatus === "loading" ? (
                       <div className="flex h-56 w-56 items-center justify-center">
@@ -527,15 +675,9 @@ export default function LoginPage() {
                     </button>
                   </div>
 
-                </motion.div>
-              ) : (
-                <motion.div
-                  key={`phone-panel-${step}`}
-                  initial={{ opacity: 0, x: 10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -10 }}
-                  className="w-full"
-                >
+              </div>
+            ) : (
+              <div key={`phone-panel-${step}`} className="w-full">
                   {step === "phone" && (
                     <form onSubmit={phoneForm.handleSubmit(onSendOtp)} className="space-y-4">
                       <div>
@@ -741,9 +883,8 @@ export default function LoginPage() {
                       </button>
                     </form>
                   )}
-                </motion.div>
-              )}
-            </AnimatePresence>
+              </div>
+            )}
           </div>
         </div>
 
@@ -761,21 +902,33 @@ export default function LoginPage() {
           ) : (
             <span />
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setErrorMsg(null);
-              setInfoMsg(null);
-              setMode(mode === "qr" ? "phone" : "qr");
-              setStep("phone");
-            }}
-            className="inline-flex items-center gap-1 border-b-2 border-[var(--primary)] pb-0.5 text-[15px] font-semibold text-[var(--primary)] transition hover:opacity-80"
-          >
-            {mode === "qr"
-              ? t("web_link_with_phone", undefined, "Log in with phone number")
-              : t("web_link_with_qr", undefined, "Log in with QR code")}
-            <ChevronRight className="h-4 w-4" />
-          </button>
+          <div className="flex flex-wrap items-center gap-4">
+            {process.env.NODE_ENV !== "production" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onDevMahiLogin()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] px-4 py-1.5 text-[14px] font-semibold text-[var(--primary)] transition hover:bg-[var(--chatlist-active)] disabled:opacity-50"
+              >
+                Dev Mahi
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg(null);
+                setInfoMsg(null);
+                setMode(mode === "qr" ? "phone" : "qr");
+                setStep("phone");
+              }}
+              className="inline-flex items-center gap-1 border-b-2 border-[var(--primary)] pb-0.5 text-[15px] font-semibold text-[var(--primary)] transition hover:opacity-80"
+            >
+              {mode === "qr"
+                ? t("web_link_with_phone", undefined, "Log in with phone number")
+                : t("web_link_with_qr", undefined, "Log in with QR code")}
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </motion.main>
 

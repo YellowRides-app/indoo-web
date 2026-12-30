@@ -73,7 +73,7 @@ export const statusService = {
         StatusViewersResponseSchema
       );
     } catch {
-      return { viewerCount: 0, viewers: [] };
+      return { viewerCount: 0, viewers: [], readReceiptsEnabled: true };
     }
   },
 

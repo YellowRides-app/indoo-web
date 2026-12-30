@@ -80,14 +80,14 @@ export function AppNavRail() {
           <button
             type="button"
             onClick={() => setActiveNavTab("chats")}
-            className="indoo-pressable flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--bg-secondary)] shadow-xs"
+            className="indoo-pressable flex h-11 w-11 items-center justify-center overflow-hidden rounded-[13px] shadow-xs"
             title="IndooChat"
           >
-            <img src="/logo.png" alt="IndooChat" className="h-8 w-8 rounded-[9px] object-cover" />
+            <img src="/logo.png" alt="IndooChat" className="h-11 w-11 object-cover" />
           </button>
 
           <div className="mt-1 flex flex-col items-center gap-2">
-            {NAV_ITEMS.map((item) => {
+            {NAV_ITEMS.filter((item) => item.id !== "settings").map((item) => {
               const active = activeNavTab === item.id;
               const label = t(item.labelKey, undefined, item.fallback);
               const badge = badgeFor(item.id);
@@ -96,10 +96,9 @@ export function AppNavRail() {
                   key={item.id}
                   type="button"
                   onClick={() => handleSelect(item.id)}
+                  aria-label={badge ? `${label}, ${badge}` : label}
                   className="indoo-pressable group flex w-[64px] flex-col items-center gap-[3px] py-1 focus:outline-none"
                   title={label}
-                  aria-label={badge ? `${label}, ${badge}` : label}
-                  aria-current={active ? "page" : undefined}
                 >
                   <div
                     className={cn(
@@ -111,7 +110,7 @@ export function AppNavRail() {
                   >
                     {renderNavIcon(item.id, active)}
                     {badge && (
-                      <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-[var(--nav-badge-bg)] px-1 py-[1px] text-[10px] font-semibold leading-none text-[var(--nav-badge-text)]">
+                      <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-[var(--nav-badge-bg)] px-1 py-[1px] text-[9px] font-semibold leading-none text-[var(--nav-badge-text)]">
                         {badge}
                       </span>
                     )}
@@ -161,25 +160,24 @@ export function AppNavRail() {
               type="button"
               onClick={() => handleSelect(item.id)}
               aria-label={badge ? `${label}, ${badge}` : label}
-              aria-current={active ? "page" : undefined}
               className="indoo-pressable flex flex-1 min-w-0 flex-col items-center justify-center gap-[3px] py-1.5"
             >
               <div
                 className={cn(
-                  "relative flex items-center justify-center rounded-full px-4 py-1 transition-colors",
+                  "relative flex items-center justify-center rounded-full px-2.5 py-1 transition-colors min-[380px]:px-4",
                   active && "bg-[color-mix(in_srgb,var(--primary)_12%,transparent)]"
                 )}
               >
                 {renderNavIcon(item.id, active)}
                 {badge && (
-                  <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-[var(--nav-badge-bg)] px-1 py-[1px] text-[10px] font-semibold leading-none text-[var(--nav-badge-text)]">
+                  <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-[var(--nav-badge-bg)] px-1 py-[1px] text-[9px] font-semibold leading-none text-[var(--nav-badge-text)]">
                     {badge}
                   </span>
                 )}
               </div>
               <span
                 className={cn(
-                  "max-w-full truncate text-[10.5px] leading-[1.2]",
+                  "max-w-full truncate px-0.5 text-[10px] min-[380px]:text-[10.5px] leading-[1.2]",
                   active
                     ? "font-semibold text-[var(--nav-active)]"
                     : "font-medium text-[var(--nav-inactive)]"

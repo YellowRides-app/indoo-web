@@ -1,7 +1,7 @@
 /**
- * Where Cashfree sends the payment tab when autopay is approved, declined or closed. The chat tab
- * shows the result (it asks the backend), so this only closes itself. Cashfree does not document
- * whether it comes back with GET or POST.
+ * Where Cashfree and PayPal send the payment tab when a subscription is approved, declined or closed.
+ * The chat tab shows the result (it asks the backend), so this only closes itself. PayPal comes back
+ * with GET; Cashfree does not document whether it uses GET or POST.
  */
 const PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

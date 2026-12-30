@@ -1,8 +1,8 @@
 "use client";
 
-import { More } from "iconsax-react";
+import { More, Translate } from "iconsax-react";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -20,6 +20,7 @@ import {
   FolderPlus,
   Info,
   Lock,
+  MessageSquarePlus,
   MoreVertical,
   Pin,
   Plus,
@@ -27,17 +28,24 @@ import {
   Search,
   Star,
   Trash2,
+  Unlock,
+  User,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
 import { indooDb, type LocalChat, type LocalMessage } from "@/db/indooDb";
-import { ConfirmDialog, PromptDialog } from "@/components/common/Dialogs";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore, type ChatFilterTab } from "@/store/useChatStore";
 import { chatService } from "@/services/chatService";
+import { useChatDraft } from "@/services/chatDrafts";
 import { decodeRichPayload } from "@/services/messageCodec";
 import { Avatar } from "@/components/common/Avatar";
 import { QuickCameraModal } from "@/components/chat/QuickCameraModal";
+import { TranslationHubSheet } from "@/components/chat/TranslationHubSheet";
+import { AddToListSheet, ChatLockDialog } from "@/components/chat/info/infoActions";
+import { ConfirmDialog, PromptDialog } from "@/components/common/Dialogs";
+import { messageMatchesQuery } from "@/lib/searchMatch";
 import { OfficialAvatar, OfficialBadge } from "@/components/official/OfficialChat";
 import { OFFICIAL_ACCOUNT_ID, officialService, officialUnread, useOfficialFeed } from "@/services/officialService";
 import { cn, formatChatTimestamp } from "@/lib/utils";
@@ -70,97 +78,135 @@ export function ChatSidebar() {
   const setActiveCustomListId = useChatStore((s) => s.setActiveCustomListId);
   const createCustomList = useChatStore((s) => s.createCustomList);
   const deleteCustomList = useChatStore((s) => s.deleteCustomList);
+  const activeList = customLists.find((l) => l.id === activeCustomListId) ?? null;
   const lockedChatIds = useChatStore((s) => s.lockedChatIds);
+  const chatLockPasscode = useChatStore((s) => s.chatLockPasscode);
+  const setLockedInboxUnlocked = useChatStore((s) => s.setLockedInboxUnlocked);
 
   const [showArchived, setShowArchived] = useState(false);
+  const [showLocked, setShowLocked] = useState(false);
+  const [lockedRowRevealed, setLockedRowRevealed] = useState(false);
+  const [lockedGateOpen, setLockedGateOpen] = useState(false);
+  const [lockedPin, setLockedPin] = useState("");
+  const [lockedPinError, setLockedPinError] = useState(false);
   const [searchShown, setSearchShown] = useState(false);
+  const [translationHubOpen, setTranslationHubOpen] = useState(false);
   const setActiveNavTab = useChatStore((s) => s.setActiveNavTab);
   const officialMessages = useOfficialFeed((st) => st.messages);
   const officialUnreadCount = useOfficialFeed(officialUnread);
   useEffect(() => {
     void officialService.refresh();
   }, []);
+  const qNorm = searchQuery.trim().toLowerCase();
+  const officialMatchesQuery =
+    !qNorm ||
+    "indoochat".includes(qNorm) ||
+    officialMessages.some(
+      (m) => (m.title && m.title.toLowerCase().includes(qNorm)) || m.body.toLowerCase().includes(qNorm)
+    );
   const showOfficialRow =
-    !showArchived && !activeCustomListId && filterTab === "all" && !searchQuery && officialMessages.length > 0;
+    !showArchived &&
+    !showLocked &&
+    !activeList &&
+    officialMessages.length > 0 &&
+    (qNorm
+      ? (filterTab === "all" || (filterTab === "unread" && officialUnreadCount > 0)) && officialMatchesQuery
+      : filterTab === "all");
+  const [deleteTarget, setDeleteTarget] = useState<LocalChat | null>(null);
   const [newListPromptOpen, setNewListPromptOpen] = useState(false);
   const [deleteListTarget, setDeleteListTarget] = useState<{ id: string; name: string } | null>(null);
-  // Add-to-list sheet (group_info_actions.dart _ListPickerSheet): picked list names + new names.
-  const [listSel, setListSel] = useState<Set<string>>(new Set());
-  const [listNames, setListNames] = useState<string[]>([]);
-  const [newListName, setNewListName] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<LocalChat | null>(null);
   const [listPickerChat, setListPickerChat] = useState<LocalChat | null>(null);
+  const [lockTarget, setLockTarget] = useState<LocalChat | null>(null);
   const [contextMenuChatId, setContextMenuChatId] = useState<string | null>(null);
   const [quickCameraOpen, setQuickCameraOpen] = useState(false);
+  const pullAccumRef = useRef(0);
+  const pullResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const allChats = useLiveQuery(() => indooDb.chats.toArray(), [], []);
+  const allMessages = useLiveQuery(
+    () => (qNorm ? indooDb.messages.filter((m) => !m.isDeleted).toArray() : Promise.resolve([] as LocalMessage[])),
+    [qNorm],
+    [] as LocalMessage[]
+  );
 
   useEffect(() => {
-    if (!showArchived) return;
+    if (lockedChatIds.length === 0) {
+      setShowLocked(false);
+      setLockedRowRevealed(false);
+      setLockedGateOpen(false);
+      setLockedInboxUnlocked(false);
+    }
+  }, [lockedChatIds.length, setLockedInboxUnlocked]);
+
+  const closeLockedInbox = () => {
+    setShowLocked(false);
+    setLockedRowRevealed(false);
+    setLockedInboxUnlocked(false);
+    const cur = useChatStore.getState().activeChatId;
+    if (cur && lockedChatIds.includes(cur)) setActiveChatId(null);
+  };
+
+  useEffect(() => {
+    if (!showArchived && !showLocked) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !useChatStore.getState().activeChatId) setShowArchived(false);
+      if (e.key !== "Escape" || useChatStore.getState().activeChatId) return;
+      if (showArchived) setShowArchived(false);
+      else if (showLocked) closeLockedInbox();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showArchived]);
-
-  const openListPicker = (chat: LocalChat) => {
-    setListNames(customLists.map((l) => l.name));
-    setListSel(new Set(customLists.filter((l) => l.chatIds.includes(chat.id)).map((l) => l.name)));
-    setNewListName("");
-    setListPickerChat(chat);
-  };
-
-  const addPickerName = () => {
-    const name = newListName.trim();
-    if (!name) return;
-    setListNames((n) => (n.includes(name) ? n : [...n, name]));
-    setListSel((sel) => new Set(sel).add(name));
-    setNewListName("");
-  };
-
-  // setListsFor: put the chat in exactly the picked lists (creating new ones).
-  const saveListPicker = () => {
-    const chat = listPickerChat;
-    if (!chat) return;
-    const st = useChatStore.getState();
-    for (const name of listSel) {
-      if (!st.customLists.some((l) => l.name === name)) st.createCustomList(name);
-    }
-    for (const list of useChatStore.getState().customLists) {
-      const want = listSel.has(list.name);
-      if (want !== list.chatIds.includes(chat.id)) st.toggleChatInCustomList(list.id, chat.id);
-    }
-    setListPickerChat(null);
-    showToast(t("lists_saved"));
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showArchived, showLocked, lockedChatIds]);
 
   const archivedCount = useMemo(
-    () => (allChats ?? []).filter((c) => c.isArchived).length,
-    [allChats]
+    () => (allChats ?? []).filter((c) => c.isArchived && !lockedChatIds.includes(c.id)).length,
+    [allChats, lockedChatIds]
   );
 
-  const filteredChats = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const activeList = activeCustomListId
-      ? customLists.find((l) => l.id === activeCustomListId) ?? null
-      : null;
-
+  const visibleChatsByScope = useMemo(() => {
     return (allChats ?? [])
-      .filter((c) => (showArchived ? c.isArchived : !c.isArchived))
-      .filter((c) => (q ? true : !lockedChatIds.includes(c.id)))
       .filter((c) => {
+        if (showLocked) return lockedChatIds.includes(c.id);
+        if (qNorm && filterTab === "all" && !showArchived) return !lockedChatIds.includes(c.id);
+        return (showArchived ? c.isArchived : !c.isArchived) && !lockedChatIds.includes(c.id);
+      })
+      .filter((c) => {
+        if (showLocked || showArchived) return true;
         if (activeList) return activeList.chatIds.includes(c.id);
         if (filterTab === "unread") return c.unreadCount > 0;
         if (filterTab === "favourites") return Boolean(c.isFavourite);
         if (filterTab === "groups") return c.kind === "group";
         return true;
-      })
+      });
+  }, [allChats, showArchived, showLocked, filterTab, activeList, lockedChatIds, qNorm]);
+
+  const chatByIdMap = useMemo(
+    () => new Map(visibleChatsByScope.map((c) => [c.id, c])),
+    [visibleChatsByScope]
+  );
+
+  const matchedMessages = useMemo(() => {
+    if (!qNorm) return [];
+    return (allMessages ?? [])
+      .filter((m) => chatByIdMap.has(m.conversationId) && messageMatchesQuery(m, qNorm))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 40);
+  }, [allMessages, chatByIdMap, qNorm]);
+
+  const matchedMsgChatIds = useMemo(
+    () => new Set(matchedMessages.map((m) => m.conversationId)),
+    [matchedMessages]
+  );
+
+  const filteredChats = useMemo(() => {
+    return visibleChatsByScope
       .filter((c) => {
-        if (!q) return true;
+        if (!qNorm) return true;
         return (
-          c.title.toLowerCase().includes(q) ||
-          c.lastMessagePreview.toLowerCase().includes(q)
+          c.title.toLowerCase().includes(qNorm) ||
+          (c.subtitle && c.subtitle.toLowerCase().includes(qNorm)) ||
+          c.lastMessagePreview.toLowerCase().includes(qNorm) ||
+          matchedMsgChatIds.has(c.id)
         );
       })
       .sort((a, b) => {
@@ -168,7 +214,7 @@ export function ChatSidebar() {
         if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
         return b.lastMessageAt - a.lastMessageAt;
       });
-  }, [allChats, showArchived, filterTab, activeCustomListId, customLists, lockedChatIds, searchQuery]);
+  }, [visibleChatsByScope, qNorm, matchedMsgChatIds]);
 
   const handleSelectChat = async (chat: LocalChat) => {
     setActiveChatId(chat.id);
@@ -200,9 +246,27 @@ export function ChatSidebar() {
         </div>
       )}
 
+      {/* Locked chats screen */}
+      {showLocked && (
+        <div className="flex h-[56px] shrink-0 items-center gap-2 border-b border-[var(--appbar-border)] bg-[var(--appbar-bg)] px-2">
+          <button
+            type="button"
+            onClick={closeLockedInbox}
+            aria-label={t("common_back", undefined, "Back")}
+            className="indoo-pressable flex h-10 w-10 items-center justify-center rounded-full text-[var(--appbar-icons)] hover:bg-[var(--chatlist-active)]"
+          >
+            <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
+          </button>
+          <Lock className="h-4 w-4 text-[var(--primary)]" />
+          <h1 className="truncate text-[17px] font-semibold text-[var(--appbar-text)]">
+            {t("chat_locked_chats_title", undefined, "Locked chats")}
+          </h1>
+        </div>
+      )}
+
       {/* Top App Bar matching APK ("•••" left, Camera + "+" right, "Conversations" below) */}
-      {!showArchived && (<>
-      <div className="shrink-0 bg-[var(--appbar-bg)] px-4 pt-2.5 pb-1">
+      {!showArchived && !showLocked && (<>
+      <div className="shrink-0 bg-[var(--appbar-bg)] px-3 sm:px-4 pt-2.5 pb-1">
         <div className="flex h-[44px] items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <DropdownMenu.Root>
@@ -220,23 +284,71 @@ export function ChatSidebar() {
                 <DropdownMenu.Content
                   align="start"
                   sideOffset={6}
-                  className="z-50 min-w-[230px] rounded-[12px] bg-[var(--bg-secondary)] py-1.5 shadow-[var(--shadow-modal)]"
+                  className="z-50 min-w-[230px] rounded-[12px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] py-1.5 shadow-[var(--shadow-modal)]"
                 >
-                  <DropdownMenu.Item onSelect={() => setNewChatModalOpen(true)} className="flex cursor-pointer items-center rounded-[10px] px-5 py-3.5 text-[16px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
-                    {t("chat_list_new_chat")}
+                  <DropdownMenu.Item onSelect={() => setNewChatModalOpen(true)} className="flex cursor-pointer items-center gap-3.5 rounded-[10px] px-4 py-3 text-[15px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
+                    <MessageSquarePlus className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
+                    <span>{t("chat_list_new_chat")}</span>
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => openNewGroup()} className="flex cursor-pointer items-center rounded-[10px] px-5 py-3.5 text-[16px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
-                    {t("chat_list_new_group")}
+                  <DropdownMenu.Item onSelect={() => openNewGroup()} className="flex cursor-pointer items-center gap-3.5 rounded-[10px] px-4 py-3 text-[15px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
+                    <Users className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
+                    <span>{t("chat_list_new_group")}</span>
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => setShowArchived(true)} className="flex cursor-pointer items-center rounded-[10px] px-5 py-3.5 text-[16px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
-                    {t("chat_list_archived_chats")}
+                  <DropdownMenu.Item
+                    onSelect={() => {
+                      const shareText = t("invite_share_message", { url: "https://indoochat.com" });
+                      if (typeof navigator !== "undefined" && navigator.share) {
+                        void navigator.share({ title: "IndooChat", text: shareText, url: "https://indoochat.com" }).catch(() => undefined);
+                      } else if (typeof navigator !== "undefined" && navigator.clipboard) {
+                        void navigator.clipboard.writeText(shareText).then(() => useChatStore.getState().showToast?.(t("chat_link_copied", undefined, "Invite link copied"))).catch(() => undefined);
+                      }
+                    }}
+                    className="flex cursor-pointer items-center gap-3.5 rounded-[10px] px-4 py-3 text-[15px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]"
+                  >
+                    <UserPlus className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
+                    <span>{t("contacts_invite", undefined, "Invite")}</span>
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => setActiveNavTab("settings")} className="flex cursor-pointer items-center rounded-[10px] px-5 py-3.5 text-[16px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
-                    {t("chat_list_account")}
+                  <DropdownMenu.Item onSelect={() => useChatStore.getState().setBroadcastModalOpen(true)} className="flex cursor-pointer items-center gap-3.5 rounded-[10px] px-4 py-3 text-[15px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
+                    <Radio className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
+                    <span>{t("broadcast_lists")}</span>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => setShowArchived(true)} className="flex cursor-pointer items-center gap-3.5 rounded-[10px] px-4 py-3 text-[15px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
+                    <Archive className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
+                    <span>{t("chat_list_archived_chats")}</span>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => useChatStore.getState().setStarredModalOpen(true)} className="flex cursor-pointer items-center gap-3.5 rounded-[10px] px-4 py-3 text-[15px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
+                    <Star className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
+                    <span>{t("starred_title")}</span>
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => setActiveNavTab("settings")} className="flex cursor-pointer items-center gap-3.5 rounded-[10px] px-4 py-3 text-[15px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
+                    <User className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
+                    <span>{t("chat_list_account")}</span>
                   </DropdownMenu.Item>
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
+
+            {/* Quick Translation Hub button beside "•••" (chat_list_screen.dart chat_list_translation) */}
+            <Tooltip.Root>
+              <Tooltip.Trigger asChild>
+                <button
+                  type="button"
+                  onClick={() => setTranslationHubOpen(true)}
+                  aria-label={t("translation_hub_title")}
+                  className="indoo-pressable flex h-[36px] w-[36px] items-center justify-center rounded-full bg-[var(--bg-secondary)] text-[var(--text-primary)] hover:bg-[var(--chatlist-active)]"
+                >
+                  <Translate size={18} color="var(--text-primary)" />
+                </button>
+              </Tooltip.Trigger>
+              <Tooltip.Portal>
+                <Tooltip.Content
+                  sideOffset={6}
+                  className="z-50 rounded-[12px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] px-3 py-1.5 text-[12px] text-[var(--text-primary)] shadow-[var(--shadow-modal)]"
+                >
+                  {t("translation_hub_title")}
+                </Tooltip.Content>
+              </Tooltip.Portal>
+            </Tooltip.Root>
 
           </div>
 
@@ -288,7 +400,7 @@ export function ChatSidebar() {
         </div>
 
         <div className="mt-1 pb-1">
-          <h1 className="truncate text-[28px] font-bold tracking-tight text-[var(--appbar-text)]">
+          <h1 className="truncate text-[23px] sm:text-[28px] font-bold tracking-tight text-[var(--appbar-text)]">
             {t("chat_list_title")}
           </h1>
         </div>
@@ -296,8 +408,8 @@ export function ChatSidebar() {
 
       {/* Search: like the phone, revealed by pulling the list down (wheel up at the top). */}
       {(searchShown || searchQuery) && (
-        <div className="px-4 pb-1 pt-1">
-          <div className="flex h-[44px] items-center gap-2.5 rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 transition focus-within:border-2 focus-within:border-[var(--primary)]">
+        <div className="indoo-reveal px-3 sm:px-4 pb-1 pt-1">
+          <div className="flex h-[42px] sm:h-[44px] items-center gap-2.5 rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-3.5 sm:px-4 transition focus-within:border-2 focus-within:border-[var(--primary)]">
             <Search className="h-4 w-4 shrink-0 text-[var(--input-placeholder)]" />
             <input
               type="text"
@@ -320,10 +432,10 @@ export function ChatSidebar() {
         </div>
       )}
 
-      {/* Filter chips (chat_filter_chips.dart): All, Unread, Favourites, Groups, then your lists. */}
-      <div className="flex h-[44px] shrink-0 items-center gap-2 overflow-x-auto no-scrollbar px-4 py-1">
+      {/* Filter chips (chat_filter_chips.dart): All, Unread, Favourites, Groups, then my own lists */}
+      <div className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar px-3 py-1.5 lg:gap-2 lg:px-4">
         {FILTER_PILLS.map((pill) => {
-          const active = !activeCustomListId && filterTab === pill.id;
+          const active = !activeList && filterTab === pill.id;
           return (
             <button
               key={pill.id}
@@ -333,7 +445,7 @@ export function ChatSidebar() {
                 setFilterTab(pill.id);
               }}
               className={cn(
-                "indoo-pressable h-[36px] shrink-0 rounded-[18px] px-3.5 text-[14px] transition-colors",
+                "indoo-pressable h-[30px] lg:h-[34px] shrink-0 whitespace-nowrap rounded-[18px] px-2.5 lg:px-3.5 text-[12px] lg:text-[13.5px] transition-colors",
                 active ? "bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] font-semibold text-[var(--primary)]" : "bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] font-medium text-[var(--text-secondary)]"
               )}
             >
@@ -342,7 +454,7 @@ export function ChatSidebar() {
           );
         })}
         {customLists.map((list) => {
-          const active = activeCustomListId === list.id;
+          const active = activeList?.id === list.id;
           return (
             <button
               key={list.id}
@@ -355,7 +467,7 @@ export function ChatSidebar() {
               }}
               title={t("chat_list_delete_title", { name: list.name })}
               className={cn(
-                "indoo-pressable h-[36px] shrink-0 rounded-[18px] px-3.5 text-[14px] transition-colors",
+                "indoo-pressable h-[30px] lg:h-[34px] shrink-0 whitespace-nowrap rounded-[18px] px-2.5 lg:px-3.5 text-[12px] lg:text-[13.5px] transition-colors",
                 active ? "bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] font-semibold text-[var(--primary)]" : "bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] font-medium text-[var(--text-secondary)]"
               )}
             >
@@ -368,15 +480,33 @@ export function ChatSidebar() {
           onClick={() => setNewListPromptOpen(true)}
           aria-label={t("lists_new_hint")}
           title={t("lists_new_hint")}
-          className="indoo-pressable flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-[18px] bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] text-[var(--text-secondary)]"
+          className="indoo-pressable flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] text-[var(--text-secondary)] lg:h-[34px] lg:w-[34px]"
         >
           <Plus className="h-4 w-4" />
         </button>
       </div>
       </>)}
 
+      {/* Locked chats reveal row (appears on pull-down / scroll gesture when chats are locked) */}
+      {!showArchived && !showLocked && lockedRowRevealed && lockedChatIds.length > 0 && !searchQuery && (
+        <button
+          type="button"
+          onClick={() => {
+            setLockedPin("");
+            setLockedPinError(false);
+            setLockedGateOpen(true);
+          }}
+          className="indoo-reveal indoo-pressable flex shrink-0 items-center gap-4 border-b border-[color-mix(in_srgb,var(--chatlist-divider)_40%,transparent)] px-4 py-3 text-start hover:bg-[var(--chatlist-active)]"
+        >
+          <Lock className="h-[22px] w-[22px] text-[var(--primary)]" />
+          <span className="flex-1 text-[16px] font-semibold text-[var(--text-primary)]">
+            {t("chat_locked_chats_title", undefined, "Locked chats")}
+          </span>
+        </button>
+      )}
+
       {/* Archived row toggle */}
-      {!showArchived && archivedCount > 0 && !searchQuery && (
+      {!showArchived && !showLocked && archivedCount > 0 && !searchQuery && (
         <button
           type="button"
           onClick={() => setShowArchived(true)}
@@ -392,17 +522,40 @@ export function ChatSidebar() {
 
       {/* Chat List */}
       <div
-        className="flex-1 overflow-y-auto"
+        className="flex-1 overflow-y-auto scroll-smooth overscroll-y-contain"
         onWheel={(e) => {
-          if (e.deltaY < -20 && e.currentTarget.scrollTop <= 0) setSearchShown(true);
-          else if (e.deltaY > 20 && !searchQuery && e.currentTarget.scrollTop > 60) setSearchShown(false);
+          const el = e.currentTarget;
+          const notScrollable = el.scrollHeight <= el.clientHeight + 4;
+          if (el.scrollTop <= 0 && (e.deltaY < 0 || notScrollable)) {
+            pullAccumRef.current += e.deltaY < 0 ? Math.abs(e.deltaY) : Math.abs(e.deltaY);
+            if (pullResetTimerRef.current) clearTimeout(pullResetTimerRef.current);
+            pullResetTimerRef.current = setTimeout(() => {
+              pullAccumRef.current = 0;
+            }, 240);
+            if (pullAccumRef.current >= 22 || Math.abs(e.deltaY) >= 20) {
+              pullAccumRef.current = 0;
+              setSearchShown(true);
+              if (!showArchived && !showLocked && lockedChatIds.length > 0) {
+                setLockedRowRevealed(true);
+              }
+            }
+          } else if (e.deltaY > 20 && !searchQuery && el.scrollTop > 60) {
+            pullAccumRef.current = 0;
+            setSearchShown(false);
+            setLockedRowRevealed(false);
+          }
         }}
         onTouchStart={(e) => {
           (e.currentTarget as HTMLDivElement).dataset.pullY = String(e.touches[0].clientY);
         }}
         onTouchMove={(e) => {
           const start = Number((e.currentTarget as HTMLDivElement).dataset.pullY || 0);
-          if (e.currentTarget.scrollTop <= 0 && e.touches[0].clientY - start > 50) setSearchShown(true);
+          if (e.currentTarget.scrollTop <= 0 && e.touches[0].clientY - start > 45) {
+            setSearchShown(true);
+            if (!showArchived && !showLocked && lockedChatIds.length > 0) {
+              setLockedRowRevealed(true);
+            }
+          }
         }}
       >
         {/* Official IndooChat account, pinned on top of "All" (chat_list_screen.dart). */}
@@ -455,7 +608,7 @@ export function ChatSidebar() {
             <p className="mt-4 text-[16px] font-bold text-[var(--text-primary)]">{t("chat_list_no_archived_chats")}</p>
             <p className="mt-2 text-[13px] text-[var(--text-secondary)]">{t("chat_list_chats_you_archive_will_be")}</p>
           </div>
-        ) : filteredChats.length === 0 && showOfficialRow ? null : filteredChats.length === 0 ? (
+        ) : filteredChats.length === 0 && showOfficialRow ? null : filteredChats.length === 0 && matchedMessages.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
             <p className="text-[15px] font-semibold text-[var(--text-primary)]">
               {searchQuery ? t("chat_no_chats_found") : t("chat_list_empty_conversations")}
@@ -645,11 +798,27 @@ export function ChatSidebar() {
                               {chat.isFavourite ? t("fav_remove_row") : t("group_add_to_favourites")}
                             </DropdownMenu.Item>
                             <DropdownMenu.Item
-                              onSelect={() => openListPicker(chat)}
+                              onSelect={() => setListPickerChat(chat)}
                               className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 outline-none hover:bg-[var(--chatlist-active)]"
                             >
                               <FolderPlus className="h-3.5 w-3.5" />
                               {t("chat_action_add_to_list")}
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item
+                              onSelect={() => setLockTarget(chat)}
+                              className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 outline-none hover:bg-[var(--chatlist-active)]"
+                            >
+                              {lockedChatIds.includes(chat.id) ? (
+                                <>
+                                  <Unlock className="h-3.5 w-3.5" />
+                                  {t("web_chat_action_unlock", undefined, "Unlock chat")}
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="h-3.5 w-3.5" />
+                                  {t("chat_action_lock")}
+                                </>
+                              )}
                             </DropdownMenu.Item>
                             <DropdownMenu.Item
                               onSelect={() =>
@@ -681,6 +850,45 @@ export function ChatSidebar() {
             );
           })
         )}
+
+        {/* Matched messages & media results inside sidebar search */}
+        {qNorm && matchedMessages.length > 0 && (
+          <div className="border-t border-[var(--appbar-border)] px-3 py-2.5">
+            <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">
+              {t("web_global_search_messages_count", { count: matchedMessages.length }, "Messages ({count})")}
+            </p>
+            <div className="space-y-1">
+              {matchedMessages.map((m) => {
+                const chat = chatByIdMap.get(m.conversationId);
+                const snippet = m.meta?.mediaName || m.meta?.text || m.decodedText || t("chat_preview_message");
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      useChatStore.getState().setPendingJumpMessageId(m.id);
+                      if (chat) void handleSelectChat(chat);
+                      else setActiveChatId(m.conversationId);
+                    }}
+                    className="indoo-pressable flex w-full flex-col gap-0.5 rounded-[12px] px-2.5 py-2 text-start hover:bg-[var(--chatlist-active)]"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[12px]">
+                      <span className="truncate font-semibold text-[var(--primary)]">
+                        {chat?.title || t("web_global_search_chat_fallback", undefined, "Chat")}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-[var(--text-timestamp)]">
+                        {formatChatTimestamp(m.createdAt)}
+                      </span>
+                    </div>
+                    <p className="line-clamp-2 text-[13px] text-[var(--text-secondary)]">
+                      {m.contentType !== "text" && m.meta?.mediaName ? `${m.contentType.toUpperCase()} · ${snippet}` : snippet}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* New list ("+" chip) */}
@@ -710,74 +918,7 @@ export function ChatSidebar() {
         }}
       />
 
-      {/* Add to list sheet (_ListPickerSheet) */}
-      <Dialog.Root open={Boolean(listPickerChat)} onOpenChange={(o) => !o && setListPickerChat(null)}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[80vh] w-[90vw] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-modal)]">
-            <div className="flex items-center justify-between gap-3">
-              <Dialog.Title className="text-[17px] font-semibold">{t("chat_action_add_to_list")}</Dialog.Title>
-              <button
-                type="button"
-                onClick={saveListPicker}
-                className="rounded-[18px] bg-[var(--primary)] px-4 py-2 text-[13px] font-semibold text-[var(--on-primary)]"
-              >
-                {t("lists_done")}
-              </button>
-            </div>
-            <div className="mt-3 flex items-center gap-2 rounded-[14px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-3">
-              <input
-                type="text"
-                value={newListName}
-                autoFocus
-                maxLength={40}
-                onChange={(e) => setNewListName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addPickerName();
-                  }
-                }}
-                placeholder={t("lists_new_hint")}
-                className="h-[44px] min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-[var(--input-placeholder)]"
-              />
-              <button type="button" onClick={addPickerName} aria-label={t("lists_new_hint")} className="text-[var(--primary)]">
-                <Plus className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
-              {listNames.map((name) => {
-                const checked = listSel.has(name);
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() =>
-                      setListSel((sel) => {
-                        const next = new Set(sel);
-                        if (checked) next.delete(name);
-                        else next.add(name);
-                        return next;
-                      })
-                    }
-                    className="flex w-full items-center justify-between rounded-[12px] px-2 py-3 text-start text-[15px] hover:bg-[var(--chatlist-active)]"
-                  >
-                    <span className="truncate">{name}</span>
-                    <span
-                      className={cn(
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] border",
-                        checked ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--on-primary)]" : "border-[var(--appbar-border)]"
-                      )}
-                    >
-                      {checked && <Check className="h-3.5 w-3.5" />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      {listPickerChat && <AddToListSheet chatId={listPickerChat.id} open onClose={() => setListPickerChat(null)} />}
 
       {/* Delete Chat Confirm Dialog (§6 exact copy) */}
       <Dialog.Root open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
@@ -816,6 +957,89 @@ export function ChatSidebar() {
 
       {/* Camera Bottom Sheet & Live Capture ("Take photo" / "Record video") */}
       <QuickCameraModal open={quickCameraOpen} onOpenChange={setQuickCameraOpen} />
+
+      <TranslationHubSheet open={translationHubOpen} onClose={() => setTranslationHubOpen(false)} />
+
+      {lockTarget && (
+        <ChatLockDialog chat={lockTarget} open={Boolean(lockTarget)} onClose={() => setLockTarget(null)} />
+      )}
+
+      {/* Passcode Gate Dialog before opening the Locked Chats inbox */}
+      <Dialog.Root open={lockedGateOpen} onOpenChange={(o) => !o && setLockedGateOpen(false)}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-[360px] -translate-x-1/2 -translate-y-1/2 rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] p-6 text-center shadow-[var(--shadow-modal)] outline-none">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--badge-primary-bg)] text-[var(--primary)]">
+              <Lock className="h-6 w-6" />
+            </div>
+            <Dialog.Title className="text-[17px] font-semibold text-[var(--text-primary)]">
+              {t("chat_locked_chats_title", undefined, "Locked chats")}
+            </Dialog.Title>
+            <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+              {t("web_locked_chats_enter_pin", undefined, "Enter your passcode to view locked chats.")}
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const expected = chatLockPasscode || "0000";
+                if (lockedPin === expected) {
+                  setLockedGateOpen(false);
+                  setLockedPin("");
+                  setLockedPinError(false);
+                  setLockedInboxUnlocked(true);
+                  setShowLocked(true);
+                } else {
+                  setLockedPinError(true);
+                }
+              }}
+            >
+              <input
+                type="password"
+                autoComplete="new-password"
+                inputMode="numeric"
+                maxLength={6}
+                autoFocus
+                value={lockedPin}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\D/g, "");
+                  setLockedPin(v);
+                  setLockedPinError(false);
+                  const expected = chatLockPasscode || "0000";
+                  if (v === expected) {
+                    setLockedGateOpen(false);
+                    setLockedPin("");
+                    setLockedInboxUnlocked(true);
+                    setShowLocked(true);
+                  }
+                }}
+                placeholder={t("web_chat_passcode", undefined, "Passcode")}
+                className="mt-4 h-[46px] w-full rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 text-center text-[18px] tracking-[0.4em] outline-none focus:border-2 focus:border-[var(--primary)]"
+                style={lockedPinError ? { borderColor: "var(--error, #E5484D)" } : undefined}
+              />
+              {lockedPinError && (
+                <p className="mt-2 text-[12px] font-medium text-[var(--error,#E5484D)]">
+                  {t("web_app_lock_incorrect", undefined, "Incorrect passcode. Try again.")}
+                </p>
+              )}
+              <div className="mt-4 flex items-center justify-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setLockedGateOpen(false)}
+                  className="text-[13px] font-medium text-[var(--primary)] hover:underline"
+                >
+                  {t("common_cancel")}
+                </button>
+                <button
+                  type="submit"
+                  className="indoo-pressable rounded-full bg-[var(--primary)] px-5 py-2 text-[13px] font-semibold text-[var(--on-primary)]"
+                >
+                  {t("web_unlock", undefined, "Unlock")}
+                </button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </aside>
   );
 }
@@ -831,9 +1055,10 @@ const PREVIEW_KEYS: Partial<Record<string, string>> = {
   live_location: "chat_location",
 };
 
-/** chat_list_item.dart _previewText: ticks + "You: …" / "Photo" / "Poll · 3 options" / "typing…". */
+/** chat_list_item.dart _previewText: ticks + "Draft: …" / "You: …" / "Photo" / "Poll · 3 options" / "typing…". */
 function ChatRowPreview({ chat, isTyping, selfId }: { chat: LocalChat; isTyping: boolean; selfId?: string | null }) {
   const t = useT();
+  const draft = useChatDraft(chat.id);
   const last = useLiveQuery<LocalMessage | undefined>(
     () =>
       indooDb.messages
@@ -847,6 +1072,15 @@ function ChatRowPreview({ chat, isTyping, selfId }: { chat: LocalChat; isTyping:
 
   if (isTyping) {
     return <p className="truncate text-[14px] font-medium text-[var(--primary)]">{t("chat_typing")}</p>;
+  }
+
+  if (draft.trim()) {
+    return (
+      <p className="truncate text-[14px] text-[var(--text-secondary)]">
+        <span className="font-semibold text-[var(--primary)]">{t("chat_draft", undefined, "Draft")}: </span>
+        {draft.trim()}
+      </p>
+    );
   }
 
   const mine = last ? last.senderId === selfId : chat.lastMessageSenderId === selfId;
@@ -867,6 +1101,8 @@ function ChatRowPreview({ chat, isTyping, selfId }: { chat: LocalChat; isTyping:
   } else if (last && last.contentType === "voice_note") {
     const d = last.meta?.durationSecs;
     text = d ? `${t("chat_preview_voice")} (${Math.floor(d / 60)}:${String(Math.round(d % 60)).padStart(2, "0")})` : t("chat_preview_voice");
+  } else if (last && last.contentType === "view_once") {
+    text = t(last.meta?.viewOnce?.video ? "chat_preview_video" : "chat_preview_photo");
   } else if (last && PREVIEW_KEYS[last.contentType] && !last.meta?.text) {
     text = t(PREVIEW_KEYS[last.contentType]!);
   } else {

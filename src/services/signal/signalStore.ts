@@ -9,6 +9,7 @@
 import Dexie, { type Table } from "dexie";
 import type { KeyPairType } from "@privacyresearch/libsignal-protocol-typescript";
 import type { SignalKeyStore } from "./signalCore";
+import { withoutViewOnceMedia } from "./phonePayload";
 
 interface KvRow {
   key: string;
@@ -33,7 +34,7 @@ export interface PlaintextRow {
   /** Server message id or client message id. */
   id: string;
   conversationId: string;
-  /** Decrypted payload exactly as received / sent (phone JSON payload). */
+  /** Decrypted payload as received / sent (phone JSON payload), without view-once media. */
   plaintext: string;
   cachedAt: number;
 }
@@ -167,8 +168,9 @@ export class IndexedDbSignalStore implements SignalKeyStore {
   async getPlaintext(id: string): Promise<PlaintextRow | undefined> {
     return id ? this.db.plaintexts.get(id) : undefined;
   }
-  async putPlaintext(ids: string[], conversationId: string, plaintext: string): Promise<void> {
+  async putPlaintext(ids: string[], conversationId: string, payload: string): Promise<void> {
     const now = Date.now();
+    const plaintext = withoutViewOnceMedia(payload);
     const rows = Array.from(new Set(ids.filter(Boolean))).map((id) => ({
       id,
       conversationId,
@@ -176,5 +178,19 @@ export class IndexedDbSignalStore implements SignalKeyStore {
       cachedAt: now,
     }));
     if (rows.length) await this.db.plaintexts.bulkPut(rows);
+  }
+  /** Payloads of old messages; an id that is already here keeps what it has. */
+  async addPlaintexts(rows: Array<{ id: string; conversationId: string; plaintext: string }>): Promise<void> {
+    const have = await this.db.plaintexts.bulkGet(rows.map((r) => r.id));
+    const now = Date.now();
+    await this.db.plaintexts.bulkPut(
+      rows
+        .filter((_, i) => !have[i])
+        .map((r) => ({ ...r, plaintext: withoutViewOnceMedia(r.plaintext), cachedAt: now }))
+    );
+  }
+  /** Rows saved with view-once media still in them (before IndooWeb knew view once). */
+  viewOnceMediaRows(): Promise<PlaintextRow[]> {
+    return this.db.plaintexts.filter((r) => withoutViewOnceMedia(r.plaintext) !== r.plaintext).toArray();
   }
 }

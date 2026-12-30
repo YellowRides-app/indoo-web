@@ -7,6 +7,7 @@ import { useT } from "@/lib/i18n";
 import { useAuthedSrc } from "@/components/status/statusApi";
 import { useEffect, useState } from "react";
 import { userService } from "@/services/userService";
+import { isDevLocalSession } from "@/services/apiClient";
 import { indooDb } from "@/db/indooDb";
 
 /*
@@ -18,8 +19,55 @@ const AVATAR_OWNER = /(?:^|\/)avatars\/([0-9a-f-]{36})\//i;
 /** Chat members come with a bare storage key ("avatars/<user>/<file>"), not a link. */
 const isBareKey = (url: string) => !/^(https?:|blob:|data:|\/)/i.test(url);
 const freshAvatar = new Map<string, Promise<string | null>>();
+const AVATAR_URL_CACHE_KEY = "indoochat-avatar-urls-v1";
+const AVATAR_URL_TTL_MS = 45 * 60_000;
+const resolvedAvatarMem = new Map<string, { url: string; at: number }>();
+let resolvedCacheLoaded = false;
+
+function loadResolvedAvatarCache() {
+  if (resolvedCacheLoaded || typeof window === "undefined") return;
+  resolvedCacheLoaded = true;
+  try {
+    const raw = window.localStorage.getItem(AVATAR_URL_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, { url: string; at: number }>;
+    const now = Date.now();
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && typeof v.url === "string" && now - v.at < AVATAR_URL_TTL_MS) {
+        resolvedAvatarMem.set(k, v);
+      }
+    }
+  } catch {
+    // Ignore malformed cache entries.
+  }
+}
+
+function getCachedAvatarUrl(src?: string | null): string | null {
+  if (!src) return null;
+  loadResolvedAvatarCache();
+  const entry = resolvedAvatarMem.get(src);
+  if (!entry) return null;
+  if (Date.now() - entry.at >= AVATAR_URL_TTL_MS) {
+    resolvedAvatarMem.delete(src);
+    return null;
+  }
+  return entry.url;
+}
+
+function setCachedAvatarUrl(src: string, url: string) {
+  loadResolvedAvatarCache();
+  resolvedAvatarMem.set(src, { url, at: Date.now() });
+  if (typeof window === "undefined") return;
+  try {
+    const entries = Array.from(resolvedAvatarMem.entries()).slice(-200);
+    window.localStorage.setItem(AVATAR_URL_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
 
 function refreshAvatar(staleUrl: string): Promise<string | null> {
+  if (isDevLocalSession()) return Promise.resolve(null);
   const userId = staleUrl.match(AVATAR_OWNER)?.[1];
   if (!userId) return Promise.resolve(null);
   let job = freshAvatar.get(userId);
@@ -29,6 +77,7 @@ function refreshAvatar(staleUrl: string): Promise<string | null> {
       .then(async (u) => {
         const url = u.avatarThumbnailUrl || u.avatarUrl || null;
         if (url) {
+          setCachedAvatarUrl(staleUrl, url);
           await indooDb.chats
             .filter((c) => c.peerUserId === userId || c.avatarUrl === staleUrl)
             .modify({ avatarUrl: url })
@@ -85,12 +134,21 @@ function initialsOf(name: string): string {
  * real link, and an expired link is refreshed once when the image fails to load.
  */
 export function useAvatarSrc(src?: string | null) {
-  const [fresh, setFresh] = useState<{ from: string; url: string } | null>(null);
+  const [fresh, setFresh] = useState<{ from: string; url: string } | null>(() => {
+    if (!src) return null;
+    const cached = getCachedAvatarUrl(src);
+    return cached ? { from: src, url: cached } : null;
+  });
   const [broken, setBroken] = useState(false);
-  useEffect(() => setBroken(false), [src]);
+  useEffect(() => {
+    setBroken(false);
+    if (!src) return;
+    const cached = getCachedAvatarUrl(src);
+    if (cached) setFresh({ from: src, url: cached });
+  }, [src]);
   // A bare storage key can't be shown: swap it for the user's real link right away.
   useEffect(() => {
-    if (!src || !isBareKey(src) || fresh?.from === src) return;
+    if (!src || !isBareKey(src) || fresh?.from === src || getCachedAvatarUrl(src)) return;
     let alive = true;
     void refreshAvatar(src).then((url) => {
       if (!alive) return;
@@ -101,11 +159,13 @@ export function useAvatarSrc(src?: string | null) {
       alive = false;
     };
   }, [src, fresh?.from]);
-  const effective = src && fresh?.from === src ? fresh.url : src && isBareKey(src) ? null : src;
+  const cachedOrFresh = src ? (fresh?.from === src ? fresh.url : getCachedAvatarUrl(src)) : null;
+  const effective = cachedOrFresh || (src && isBareKey(src) ? null : src);
   // Group icons are stored as `<gateway>/media/{id}/file`, which needs the login token.
   const shown = useAuthedSrc(effective || null);
   const onImgError = () => {
     if (!src || fresh?.from === src) {
+      if (src) resolvedAvatarMem.delete(src);
       setBroken(true);
       return;
     }
@@ -140,6 +200,8 @@ export function Avatar({
           src={shown}
           onError={onImgError}
           alt={name}
+          loading="eager"
+          decoding="async"
           className={cn("rounded-full object-cover bg-[var(--bg-secondary)]", SIZE_CLASSES[size])}
         />
       ) : (

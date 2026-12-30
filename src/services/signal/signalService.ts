@@ -10,7 +10,7 @@ import { apiRequest, ApiError } from "@/services/apiClient";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
 import { translate } from "@/lib/i18n";
-import type { MessageContentType, RichMessageMeta } from "@/db/indooDb";
+import { indooDb, type MessageContentType, type RichMessageMeta } from "@/db/indooDb";
 import type { DeviceBundleJson, KeyBundleUpload } from "./signalCore";
 import type { IndexedDbSignalStore } from "./signalStore";
 import { isPrimaryDeviceId, signalDeviceNumber } from "./deviceNumber";
@@ -66,6 +66,18 @@ export interface IncomingSignalMessage {
   deviceCopyMissing?: boolean;
 }
 
+/** The locked file with old messages that my phone sent to this browser, until it is loaded. */
+export interface WaitingHistory {
+  id: string;
+  url: string;
+  /** base64 AES-256 key of the file */
+  key: string;
+  gzip: boolean;
+  receivedAt: number;
+}
+
+const HISTORY_FLAG = "historySync";
+
 function decodeJwtPayload(token: string | null): Record<string, unknown> | null {
   if (!token) return null;
   try {
@@ -98,7 +110,7 @@ export function registerPreviewBuilder(fn: (meta: RichMessageMeta) => string) {
   previewFn = fn;
 }
 
-function contentFromPlaintext(plaintext: string): ResolvedContent {
+export function contentFromPlaintext(plaintext: string): ResolvedContent {
   const meta = phonePayloadToWebMeta(plaintext);
   const decodedText = previewFn ? previewFn(meta) : meta.text ?? "";
   return { meta, decodedText, contentType: meta.kind, plaintext };
@@ -164,8 +176,20 @@ class SignalService {
       this.devices.clear();
       this.failed.clear();
       this.keysReady = false;
+      void this.dropSavedViewOnceMedia(this.store).catch(() => undefined);
     }
     return { core: this.core, store: this.store, session };
+  }
+
+  /** Once per linked device: view-once photos saved by an older IndooWeb lose their media too. */
+  private async dropSavedViewOnceMedia(store: IndexedDbSignalStore) {
+    if (await store.getFlag<boolean>("viewOnceMediaDropped")) return;
+    for (const row of await store.viewOnceMediaRows()) {
+      const { meta, decodedText, contentType } = contentFromPlaintext(row.plaintext);
+      await indooDb.messages.update(row.id, { meta, decodedText, contentType });
+      await store.putPlaintext([row.id], row.conversationId, row.plaintext);
+    }
+    await store.setFlag("viewOnceMediaDropped", true);
   }
 
   // ---------------------------------------------------------------- keys
@@ -461,6 +485,49 @@ class SignalService {
   /** Allows another decrypt attempt of a message that failed (Retry button). */
   forgetFailure(messageId: string) {
     this.failed.delete(messageId);
+  }
+
+  // ---------------------------------------------------------------- history from my phone
+
+  /**
+   * Reads a `device_sync` frame: a message from my own phone to this device only.
+   * It decrypts once, so the file it points to is noted here before anything else.
+   * False when this is not a linked session (the frame stays on the server).
+   */
+  async takeDeviceSync(id: string, ciphertext: string): Promise<boolean> {
+    const r = await this.ready();
+    if (!r) return false;
+    const { core, store, session } = r;
+    await this.exclusive(async () => {
+      try {
+        const plaintext = await core.decryptFromDevice(store, session.userId, await signalDeviceNumber(null), ciphertext);
+        const d = (JSON.parse(plaintext) as { d?: Record<string, unknown> }).d;
+        if (d?.systemType === "HISTORY_SYNC" && typeof d.url === "string" && typeof d.k === "string") {
+          const file: WaitingHistory = { id, url: d.url, key: d.k, gzip: d.gzip === true, receivedAt: Date.now() };
+          await store.setFlag(HISTORY_FLAG, file);
+        }
+        if (base64First2(ciphertext) !== 0x0a) this.topUpSoon();
+      } catch (err) {
+        console.debug("Device sync could not be read:", err);
+      }
+    });
+    return true;
+  }
+
+  async waitingHistory(): Promise<WaitingHistory | null> {
+    const r = await this.ready();
+    return (await r?.store.getFlag<WaitingHistory>(HISTORY_FLAG)) ?? null;
+  }
+
+  async historyDone(id: string) {
+    const r = await this.ready();
+    if (r && (await this.waitingHistory())?.id === id) await r.store.setFlag(HISTORY_FLAG, undefined);
+  }
+
+  /** Lets the server's unreadable copies of old messages open from what the phone sent. */
+  async rememberHistory(rows: Array<{ id: string; conversationId: string; plaintext: string }>) {
+    const r = await this.ready();
+    await r?.store.addPlaintexts(rows);
   }
 
   // ---------------------------------------------------------------- groups (Sender Keys)

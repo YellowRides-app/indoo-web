@@ -325,6 +325,8 @@ export function SheetRow({
   onClick,
   trailing,
   color,
+  selected,
+  disabled,
 }: {
   icon?: ReactNode;
   label: string;
@@ -332,19 +334,23 @@ export function SheetRow({
   onClick?: () => void;
   trailing?: ReactNode;
   color?: string;
+  selected?: boolean;
+  disabled?: boolean;
 }) {
   const Row = onClick ? "button" : "div";
   return (
     <Row
-      {...(onClick ? { type: "button" as const, onClick } : {})}
+      {...(onClick ? { type: "button" as const, onClick, disabled } : {})}
+      aria-pressed={selected}
       className={cn(
         "flex w-full items-center gap-4 px-4 py-3 text-left",
-        onClick && "hover:bg-[var(--chatlist-active)]"
+        onClick && !disabled && "hover:bg-[var(--chatlist-active)]",
+        disabled && "opacity-60"
       )}
       style={{ color: color ?? "var(--text-primary)" }}
     >
       {icon && <span className="flex h-6 w-6 shrink-0 items-center justify-center">{icon}</span>}
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 break-words">
         <span className="block text-[15px]">{label}</span>
         {subtitle && <span className="mt-0.5 block text-[13px] text-[var(--text-secondary)]">{subtitle}</span>}
       </span>

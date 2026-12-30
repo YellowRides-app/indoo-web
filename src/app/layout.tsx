@@ -40,7 +40,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="antialiased selection:bg-[var(--primary)]/25">
+      <body className="antialiased selection:bg-[var(--primary)]/25" suppressHydrationWarning>
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

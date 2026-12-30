@@ -1,4 +1,5 @@
-import { GATEWAY_BASE_URL, apiRequest } from "@/services/apiClient";
+import { apiRequest, GATEWAY_BASE_URL, isDevLocalSession } from "@/services/apiClient";
+import { cacheAuthedBlob } from "@/components/status/statusApi";
 import {
   MediaDirectUploadResponseSchema,
   MediaUploadUrlResponseSchema,
@@ -96,6 +97,36 @@ export async function compressImage(
   });
 }
 
+const EXT_MIME_MAP: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  gif: "image/gif",
+  webp: "image/webp",
+  heic: "image/heic",
+  bmp: "image/bmp",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  m4v: "video/mp4",
+  mkv: "video/x-matroska",
+  avi: "video/x-msvideo",
+  "3gp": "video/3gpp",
+  avif: "image/avif",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  ogg: "audio/ogg",
+  opus: "audio/ogg",
+  wav: "audio/wav",
+};
+
+function inferMimeFromFilename(filename: string, rawMime?: string): string {
+  const clean = (rawMime || "").split(";")[0].trim();
+  if (clean && clean !== "application/octet-stream") return clean;
+  const ext = filename.match(/\.([A-Za-z0-9]{1,8})$/)?.[1]?.toLowerCase() ?? "";
+  return EXT_MIME_MAP[ext] || "application/octet-stream";
+}
+
 /** Resolves once the server's safety scan approves the upload; throws otherwise. */
 async function waitForModeration(mediaId: string): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -122,7 +153,7 @@ export const mediaService = {
     options?: { hd?: boolean; compress?: boolean }
   ): Promise<UploadedMediaResult> {
     let file = rawFile;
-    let resolvedMime = (mimeType || rawFile.type || "application/octet-stream").split(";")[0].trim();
+    let resolvedMime = inferMimeFromFilename(filename, mimeType || rawFile.type);
 
     if (options?.compress !== false && resolvedMime.startsWith("image/")) {
       const compressed = await compressImage(rawFile, Boolean(options?.hd));
@@ -134,6 +165,41 @@ export const mediaService = {
     if (file.size > maxBytes) {
       const mbLimit = Math.round(maxBytes / (1024 * 1024));
       throw new Error(`File too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Max allowed is ${mbLimit} MB.`);
+    }
+
+    if (isDevLocalSession()) {
+      try {
+        const formData = new FormData();
+        formData.append("file", file, filename);
+        formData.append("filename", filename);
+        formData.append("mimeType", resolvedMime);
+        const res = await fetch("/api/local-media", { method: "POST", body: formData });
+        if (res.ok) {
+          const saved = (await res.json()) as { id: string; url: string };
+          await cacheAuthedBlob(saved.url, file);
+          return {
+            mediaId: saved.id,
+            key: null,
+            url: saved.url,
+            mimeType: resolvedMime,
+            filename,
+            fileSize: file.size,
+          };
+        }
+      } catch {
+        // Fall through to browser-only blob cache if local-media route is disabled.
+      }
+      const mediaId = generateUuid();
+      const url = `${GATEWAY_BASE_URL}/media/${encodeURIComponent(mediaId)}/file`;
+      await cacheAuthedBlob(url, file);
+      return {
+        mediaId,
+        key: null,
+        url,
+        mimeType: resolvedMime,
+        filename,
+        fileSize: file.size,
+      };
     }
 
     // Strategy 1: Direct multipart upload via Gateway -> Cloudflare R2 (/media/upload-direct)
@@ -150,6 +216,7 @@ export const mediaService = {
         {
           method: "POST",
           body: formData,
+          timeoutMs: 120_000,
         },
         MediaDirectUploadResponseSchema
       );
@@ -193,7 +260,7 @@ export const mediaService = {
         );
 
         const putCtrl = new AbortController();
-        const putTimer = setTimeout(() => putCtrl.abort(), 4500);
+        const putTimer = setTimeout(() => putCtrl.abort(), 120_000);
         const putRes = await fetch(presigned.uploadUrl, {
           method: "PUT",
           signal: putCtrl.signal,

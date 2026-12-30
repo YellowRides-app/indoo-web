@@ -128,6 +128,7 @@ export function StarredMessagesModal() {
   const setOpen = useChatStore((s) => s.setStarredModalOpen);
   const setActiveChatId = useChatStore((s) => s.setActiveChatId);
   const setActiveNavTab = useChatStore((s) => s.setActiveNavTab);
+  const lockedChatIds = useChatStore((s) => s.lockedChatIds);
 
   const [remoteStarred, setRemoteStarred] = useState<LocalMessage[]>([]);
   const [loading, setLoading] = useState(false);
@@ -150,8 +151,12 @@ export function StarredMessagesModal() {
 
   const combined = (() => {
     const map = new Map<string, LocalMessage>();
-    for (const m of remoteStarred) map.set(m.id, m);
-    for (const m of localStarred ?? []) map.set(m.id, m);
+    for (const m of remoteStarred) {
+      if (!lockedChatIds.includes(m.conversationId)) map.set(m.id, m);
+    }
+    for (const m of localStarred ?? []) {
+      if (!lockedChatIds.includes(m.conversationId)) map.set(m.id, m);
+    }
     return Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
   })();
 

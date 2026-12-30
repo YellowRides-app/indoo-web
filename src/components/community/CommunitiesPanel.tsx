@@ -45,12 +45,16 @@ export function CommunitiesPanel() {
       .then((l) => {
         setFailed(false);
         setList(l);
+        const curActive = useChatStore.getState().activeCommunityId;
+        if (curActive && !l.some((c) => c.id === curActive)) {
+          setActiveCommunityId(null);
+        }
       })
       .catch(() => {
         setFailed(true);
         setList((prev) => prev ?? []);
       });
-  }, []);
+  }, [setActiveCommunityId]);
 
   useEffect(load, [load, version]);
   useEffect(() => {

@@ -11,6 +11,7 @@ import {
   VideoPresets,
   type LocalTrackPublication,
   type RemoteTrack,
+  type RemoteTrackPublication,
   type TrackPublication,
 } from "livekit-client";
 import { ChevronDown, Circle, CircleDot } from "lucide-react";
@@ -30,6 +31,7 @@ import {
   WifiSquare,
 } from "iconsax-react";
 import { useChatStore, type ActiveCallSession } from "@/store/useChatStore";
+import { isDevLocalSession } from "@/services/apiClient";
 import { callService, ensureCallStateListener, noteCallEnd, takeCallEnd } from "@/services/callService";
 import { soundService } from "@/services/soundService";
 import { wsClient } from "@/services/wsClient";
@@ -39,8 +41,25 @@ import { useGroupCallStore } from "@/store/useGroupCallStore";
 import { BottomSheet } from "@/components/status/statusWidgets";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { formatCallDuration, livekitUrlOf, phoneCallApi } from "./callApi";
-import { LK_AUDIO_OPTIONS, LK_ROOM_OPTIONS, VOICE_CONSTRAINTS, lkVideoOptions, type CallQuality } from "./livekitOptions";
+import {
+  formatCallDuration,
+  livekitUrlOf,
+  loadCallMediaPrefs,
+  phoneCallApi,
+  recordDevCallHistory,
+  restoreActiveCallIfAny,
+  saveCallMediaPrefs,
+} from "./callApi";
+import {
+  LK_AUDIO_OPTIONS,
+  LK_ROOM_OPTIONS,
+  VOICE_CONSTRAINTS,
+  applySenderVideoQuality,
+  livekitVideoQuality,
+  lkVideoOptions,
+  qualityConstraints,
+  type CallQuality,
+} from "./livekitOptions";
 import { AddPeopleSheet } from "./AddPeopleSheet";
 import { addPeopleToOneToOne } from "./groupCallController";
 import {
@@ -82,6 +101,7 @@ const REMOTE_GONE_MS = 30_000;
  */
 export function CallModal() {
   const t = useT();
+  const isAuthHydrated = useAuthStore((s) => s.isHydrated);
   const activeCall = useChatStore((s) => s.activeCall);
   const setActiveCall = useChatStore((s) => s.setActiveCall);
   const updateActiveCall = useChatStore((s) => s.updateActiveCall);
@@ -100,13 +120,14 @@ export function CallModal() {
   const [, setMediaRevision] = useState(0);
   const [ended, setEnded] = useState<EndedSnapshot | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [selfFocused, setSelfFocused] = useState(false);
   /** LiveKit: has the other side joined the room yet / did they drop out? */
   const [peerLink, setPeerLink] = useState<"waiting" | "joined" | "gone">("waiting");
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const localVideoEls = useRef(new Set<HTMLVideoElement>());
-  const remoteVideoEl = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoEls = useRef(new Set<HTMLVideoElement>());
   const remoteAudioEl = useRef<HTMLAudioElement | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const livekitRoomRef = useRef<Room | null>(null);
@@ -122,9 +143,27 @@ export function CallModal() {
 
   useEffect(() => {
     ensureCallStateListener();
-  }, []);
+    if (!isAuthHydrated) return;
+    void restoreActiveCallIfAny();
+  }, [isAuthHydrated]);
 
   const bump = useCallback(() => setMediaRevision((n) => n + 1), []);
+  const localVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    if (!el) return;
+    localVideoEls.current.add(el);
+    if (el.srcObject !== localStreamRef.current) el.srcObject = localStreamRef.current;
+  }, []);
+  const dropLocalVideo = useCallback((el: HTMLVideoElement | null) => {
+    if (el) localVideoEls.current.delete(el);
+  }, []);
+  const remoteVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    if (!el) return;
+    remoteVideoEls.current.add(el);
+    if (el.srcObject !== remoteStreamRef.current) el.srcObject = remoteStreamRef.current;
+  }, []);
+  const dropRemoteVideo = useCallback((el: HTMLVideoElement | null) => {
+    if (el) remoteVideoEls.current.delete(el);
+  }, []);
 
   // Keep a copy of the call so a remote hang-up can still show "Call ended".
   useEffect(() => {
@@ -209,9 +248,9 @@ export function CallModal() {
     localVideoEls.current.forEach((el) => {
       if (el.srcObject !== localStreamRef.current) el.srcObject = localStreamRef.current;
     });
-    if (remoteVideoEl.current && remoteVideoEl.current.srcObject !== remoteStreamRef.current) {
-      remoteVideoEl.current.srcObject = remoteStreamRef.current;
-    }
+    remoteVideoEls.current.forEach((el) => {
+      if (el.srcObject !== remoteStreamRef.current) el.srcObject = remoteStreamRef.current;
+    });
     if (remoteAudioEl.current && remoteAudioEl.current.srcObject !== remoteStreamRef.current) {
       remoteAudioEl.current.srcObject = remoteStreamRef.current;
       remoteAudioEl.current.volume = speakerOn ? 1 : 0.6;
@@ -226,15 +265,20 @@ export function CallModal() {
     const call = useChatStore.getState().activeCall;
     if (!call) return;
     let cancelled = false;
-    const video = call.callType === "VIDEO";
-    setMicOn(true);
+    const savedPrefs = loadCallMediaPrefs(call.callId);
+    const initialMic = savedPrefs?.micOn ?? true;
+    const video = savedPrefs?.cameraOn ?? call.cameraOn ?? call.callType === "VIDEO";
+    const initialSpeaker = savedPrefs?.speakerOn ?? video;
+    const initialQuality: Quality = savedPrefs?.quality ?? "auto";
+    setMicOn(initialMic);
     setCameraOn(video);
-    setSpeakerOn(video);
+    setSpeakerOn(initialSpeaker);
     setRemoteVideo(false);
     setRemoteMicMuted(false);
     setPoorConnection(false);
-    setQuality("auto");
-    qualityRef.current = "auto";
+    setQuality(initialQuality);
+    qualityRef.current = initialQuality;
+    setSelfFocused(false);
     setPeerLink("waiting");
 
     if (call.transport === "livekit") {
@@ -244,7 +288,7 @@ export function CallModal() {
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             audio: VOICE_CONSTRAINTS,
-            video: video ? { facingMode: "user", ...VideoPresets.h720.resolution } : false,
+            video: video ? { facingMode: "user", ...qualityConstraints(initialQuality) } : false,
           });
         } catch {
           try {
@@ -258,6 +302,12 @@ export function CallModal() {
           stream.getTracks().forEach((tr) => tr.stop());
           return null;
         }
+        stream.getAudioTracks().forEach((tr) => {
+          tr.enabled = initialMic;
+        });
+        stream.getVideoTracks().forEach((tr) => {
+          tr.enabled = video;
+        });
         localStreamRef.current = stream;
         bump();
         return stream;
@@ -273,11 +323,60 @@ export function CallModal() {
       };
     }
 
+    if (call.callId.startsWith("dev-call-")) {
+      let devTimer: number | undefined;
+      void (async () => {
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: VOICE_CONSTRAINTS,
+            video: video ? { facingMode: "user", ...qualityConstraints(initialQuality) } : false,
+          });
+        } catch {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: VOICE_CONSTRAINTS });
+            if (!cancelled) setCameraOn(false);
+          } catch {
+            stream = new MediaStream();
+          }
+        }
+        if (cancelled) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        stream.getAudioTracks().forEach((tr) => {
+          tr.enabled = initialMic;
+        });
+        stream.getVideoTracks().forEach((tr) => {
+          tr.enabled = video;
+        });
+        localStreamRef.current = stream;
+        bump();
+      })();
+      if (call.status !== "active") {
+        devTimer = window.setTimeout(() => {
+          if (!cancelled && useChatStore.getState().activeCall?.callId === call.callId) {
+            updateActiveCall({ status: "active", startedAt: call.startedAt ?? Date.now() });
+          }
+        }, 650);
+      }
+      return () => {
+        cancelled = true;
+        if (devTimer) window.clearTimeout(devTimer);
+        localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+        localStreamRef.current = null;
+        remoteStreamRef.current = null;
+      };
+    }
+
     if (call.transport === "mesh") {
       meshReadyRef.current = (async () => {
         let stream: MediaStream;
         try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true, video });
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+            video: video ? { facingMode: "user", ...qualityConstraints(initialQuality) } : false,
+          });
         } catch {
           try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -290,6 +389,12 @@ export function CallModal() {
           stream.getTracks().forEach((tr) => tr.stop());
           return null;
         }
+        stream.getAudioTracks().forEach((tr) => {
+          tr.enabled = initialMic;
+        });
+        stream.getVideoTracks().forEach((tr) => {
+          tr.enabled = video;
+        });
         localStreamRef.current = stream;
         const sync = () => {
           const peer = meshRef.current?.peers.get(call.peerId);
@@ -306,7 +411,8 @@ export function CallModal() {
           localStream: stream,
           onChange: sync,
         });
-        mesh.setMedia({ micOn: true, cameraOn: stream.getVideoTracks().length > 0 });
+        mesh.setMedia({ micOn: initialMic, cameraOn: video && stream.getVideoTracks().length > 0 });
+        if (call.status === "active") mesh.connect(call.peerId);
         meshRef.current = mesh;
         bump();
         return mesh;
@@ -395,6 +501,11 @@ export function CallModal() {
     };
   }, [callId, bump]);
 
+  useEffect(() => {
+    if (!callId) return;
+    saveCallMediaPrefs({ callId, micOn, cameraOn, speakerOn, quality });
+  }, [callId, micOn, cameraOn, speakerOn, quality]);
+
   // LiveKit room (phone: LiveKitService.connect). The caller joins while it
   // rings, so media flows the moment the callee picks up; the callee joins
   // with the token from POST /calls/{id}/accept. URL = backend join.livekitUrl.
@@ -465,12 +576,26 @@ export function CallModal() {
       try {
         await room.connect(lkUrl, authToken);
       } catch (e) {
-        console.warn("[call] LiveKit connect failed", lkUrl, e);
-        if (!disposed) {
-          noteCallEnd({ callId, status: "FAILED" });
-          void hangUpRef.current(true);
+        let reconnected = false;
+        try {
+          const join = await phoneCallApi.token(callId);
+          const freshUrl = livekitUrlOf(join) || lkUrl;
+          if (!disposed && join?.token && freshUrl) {
+            await room.connect(freshUrl, join.token);
+            useChatStore.getState().updateActiveCall({ authToken: join.token, livekitUrl: freshUrl });
+            reconnected = true;
+          }
+        } catch {
+          // Retry with fresh token failed too.
         }
-        return;
+        if (!reconnected) {
+          console.warn("[call] LiveKit connect failed", lkUrl, e);
+          if (!disposed) {
+            noteCallEnd({ callId, status: "FAILED" });
+            void hangUpRef.current(true);
+          }
+          return;
+        }
       }
       if (disposed) return;
       if (room.remoteParticipants.size > 0) peerJoined();
@@ -504,15 +629,25 @@ export function CallModal() {
     meshRef.current?.setMedia({ micOn: next, cameraOn });
   };
 
-  const toggleSpeaker = () => setSpeakerOn((v) => !v);
+  const toggleSpeaker = () => {
+    const next = !speakerOn;
+    setSpeakerOn(next);
+    if (remoteAudioEl.current) {
+      remoteAudioEl.current.volume = next ? 1 : 0.6;
+      void remoteAudioEl.current.play().catch(() => undefined);
+    }
+  };
 
   const toggleCamera = async () => {
     const next = !cameraOn;
+    if (!localStreamRef.current) localStreamRef.current = new MediaStream();
     const stream = localStreamRef.current;
-    if (next && stream && stream.getVideoTracks().length === 0) {
+    if (next && stream.getVideoTracks().length === 0) {
       // Voice call → turn the camera on.
       try {
-        const cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode } });
+        const cam = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode }, ...qualityConstraints(qualityRef.current) },
+        });
         const track = cam.getVideoTracks()[0];
         const room = livekitRoomRef.current;
         if (track && room) {
@@ -528,18 +663,24 @@ export function CallModal() {
           }
         }
       } catch {
+        useChatStore.getState().showToast(t("web_call_camera_unavailable", undefined, "Camera unavailable or permission denied"));
         return;
       }
     }
     setCameraOn(next);
-    stream?.getVideoTracks().forEach((tr) => {
+    stream.getVideoTracks().forEach((tr) => {
       tr.enabled = next;
     });
     // Mutes / unmutes our published camera (it never captures a second one).
-    const camPub = livekitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera) as
+    const room = livekitRoomRef.current;
+    const camPub = room?.localParticipant.getTrackPublication(Track.Source.Camera) as
       | LocalTrackPublication
       | undefined;
-    if (camPub?.track) await (next ? camPub.unmute() : camPub.mute()).catch(() => undefined);
+    if (camPub?.track) {
+      await (next ? camPub.unmute() : camPub.mute()).catch(() => undefined);
+    } else if (room) {
+      await room.localParticipant.setCameraEnabled(next).catch(() => undefined);
+    }
     meshRef.current?.setMedia({ micOn, cameraOn: next });
     updateActiveCall({ cameraOn: next });
     bump();
@@ -547,15 +688,28 @@ export function CallModal() {
 
   const flipCamera = async () => {
     const nextMode = facingMode === "user" ? "environment" : "user";
-    setFacingMode(nextMode);
     try {
-      const next = await navigator.mediaDevices.getUserMedia({ video: { facingMode: nextMode } });
+      const currentDeviceId = localStreamRef.current?.getVideoTracks()[0]?.getSettings().deviceId;
+      let constraints: MediaTrackConstraints = { facingMode: { ideal: nextMode }, ...qualityConstraints(qualityRef.current) };
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+        if (cams.length > 1 && currentDeviceId) {
+          const curIdx = cams.findIndex((d) => d.deviceId === currentDeviceId);
+          const other = cams[(curIdx + 1) % cams.length];
+          if (other?.deviceId) constraints = { deviceId: { exact: other.deviceId }, ...qualityConstraints(qualityRef.current) };
+        } else if (cams.length <= 1) {
+          useChatStore.getState().showToast(t("web_call_single_camera", undefined, "Only one camera detected on this device"));
+          return;
+        }
+      }
+      const next = await navigator.mediaDevices.getUserMedia({ video: constraints });
       const newTrack = next.getVideoTracks()[0];
+      if (!newTrack) return;
       const stream = localStreamRef.current;
       const camPub = livekitRoomRef.current?.localParticipant.getTrackPublication(Track.Source.Camera) as
         | LocalTrackPublication
         | undefined;
-      if (newTrack && stream && camPub?.track) {
+      if (stream && camPub?.track) {
         const old = stream.getVideoTracks();
         await camPub.track.replaceTrack(newTrack, true);
         old.forEach((tr) => {
@@ -563,11 +717,13 @@ export function CallModal() {
           stream.removeTrack(tr);
         });
         stream.addTrack(newTrack);
+        setFacingMode(nextMode);
         bump();
-      } else if (newTrack && stream && meshRef.current) {
+      } else if (stream && meshRef.current) {
         meshRef.current.replaceTrack("video", newTrack);
+        setFacingMode(nextMode);
         bump();
-      } else if (newTrack && stream) {
+      } else if (stream) {
         stream.getVideoTracks().forEach((tr) => {
           tr.stop();
           stream.removeTrack(tr);
@@ -575,10 +731,11 @@ export function CallModal() {
         stream.addTrack(newTrack);
         const sender = pcRef.current?.getSenders().find((s) => s.track?.kind === "video");
         if (sender) await sender.replaceTrack(newTrack);
+        setFacingMode(nextMode);
         bump();
       }
     } catch {
-      // Single camera device
+      useChatStore.getState().showToast(t("web_call_single_camera", undefined, "Only one camera detected on this device"));
     }
   };
 
@@ -587,22 +744,55 @@ export function CallModal() {
     qualityRef.current = q;
     setQualityOpen(false);
     const track = localStreamRef.current?.getVideoTracks()[0];
-    const preset = q === "fullHd" ? VideoPresets.h1080 : VideoPresets.h720;
-    await track?.applyConstraints(preset.resolution).catch(() => undefined);
-    // Phone: republish with the quality's bitrate / simulcast layers (H.264).
+    await track?.applyConstraints(qualityConstraints(q)).catch(() => undefined);
+
+    // Update outgoing WebRTC / Mesh / LiveKit sender bitrate smoothly without dropping the call.
+    await meshRef.current?.applyVideoQuality(q);
+    if (pcRef.current) {
+      await Promise.all(
+        pcRef.current
+          .getSenders()
+          .filter((s) => s.track?.kind === "video")
+          .map((s) => applySenderVideoQuality(s, q))
+      );
+    }
     const room = livekitRoomRef.current;
     const pub = room?.localParticipant.getTrackPublication(Track.Source.Camera) as LocalTrackPublication | undefined;
     if (room && pub?.track) {
-      const lkTrack = pub.track;
-      const wasMuted = pub.isMuted;
-      try {
-        await room.localParticipant.unpublishTrack(lkTrack, false);
-        const next = await room.localParticipant.publishTrack(lkTrack.mediaStreamTrack, lkVideoOptions(q));
-        if (wasMuted) await next.mute();
-      } catch {
-        // keep the current publication
+      const sender = (pub.track as { sender?: RTCRtpSender }).sender;
+      if (sender) {
+        await applySenderVideoQuality(sender, q);
+      } else {
+        const lkTrack = pub.track;
+        const wasMuted = pub.isMuted;
+        try {
+          await room.localParticipant.unpublishTrack(lkTrack, false);
+          const next = await room.localParticipant.publishTrack(lkTrack.mediaStreamTrack, lkVideoOptions(q));
+          if (wasMuted) await next.mute();
+        } catch {
+          // keep the current publication
+        }
       }
     }
+    // Also adjust subscribed remote video quality on LiveKit SFU calls.
+    if (room) {
+      const rk = livekitVideoQuality(q);
+      room.remoteParticipants.forEach((rp) => {
+        rp.trackPublications.forEach((tp) => {
+          if (tp.kind === Track.Kind.Video) {
+            (tp as RemoteTrackPublication).setVideoQuality?.(rk);
+          }
+        });
+      });
+    }
+
+    const qLabel =
+      q === "fullHd"
+        ? t("calls_quality_full_hd")
+        : q === "hd"
+          ? t("calls_quality_hd")
+          : t("calls_quality_auto");
+    useChatStore.getState().showToast(`${t("calls_quality_title")}: ${qLabel}`);
   };
 
   const handleAccept = async () => {
@@ -680,6 +870,32 @@ export function CallModal() {
       });
     }
     setActiveCall(null);
+    if (id.startsWith("dev-call-") || id.startsWith("call-link-") || isDevLocalSession()) {
+      const selfId = useAuthStore.getState().user?.userId || "me";
+      const secs = call.status === "active" && call.startedAt ? Math.floor((Date.now() - call.startedAt) / 1000) : null;
+      const endedStatus = failed
+        ? "FAILED"
+        : incomingRinging
+          ? "REJECTED"
+          : outgoingRinging
+            ? "CANCELLED"
+            : "ENDED";
+      recordDevCallHistory({
+        id,
+        callerId: call.direction === "incoming" ? call.peerId : selfId,
+        calleeId: call.direction === "incoming" ? selfId : call.peerId,
+        type: call.callType === "VIDEO" ? "video" : "audio",
+        status: endedStatus,
+        direction: call.direction,
+        otherParty: { userId: call.peerId, name: call.peerName, avatarUrl: call.peerAvatarUrl ?? null },
+        createdAt: call.startedAt ?? Date.now(),
+        durationSeconds: secs,
+        isGroup: false,
+        conversationId: null,
+        participantCount: null,
+      });
+      return;
+    }
     if (call.transport === "mesh" || call.transport === "livekit") {
       const req = failed
         ? phoneCallApi.end(id, true)
@@ -765,7 +981,11 @@ export function CallModal() {
   useEffect(() => {
     if (!live || callMinimized) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !qualityOpen && !addOpen) setCallMinimized(true);
+      if (e.key === "Escape" && !e.defaultPrevented && !qualityOpen && !addOpen) {
+        // Defer one tick so Radix Dialog Escape handling doesn't close a sheet AND minimize the call on the same keydown.
+        if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+        setCallMinimized(true);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -810,11 +1030,12 @@ export function CallModal() {
       on: !micOn,
       onTap: act(toggleMute),
     },
-    ...(isVideoCall
+    ...(isVideoCall || cameraOn
       ? [
           {
             icon: <Setting4 size={22} color="currentColor" />,
             label: t("calls_control_quality"),
+            on: quality !== "auto",
             onTap: act(() => setQualityOpen(true)),
           },
         ]
@@ -837,14 +1058,9 @@ export function CallModal() {
     ...(live && poorConnection ? [{ icon: <WifiSquare size={14} color="#fff" />, text: t("calls_poor_connection") }] : []),
   ];
 
-  const localVideoRef = (el: HTMLVideoElement | null) => {
-    if (!el) return;
-    localVideoEls.current.add(el);
-    if (el.srcObject !== localStreamRef.current) el.srcObject = localStreamRef.current;
-  };
-  const dropLocalVideo = (el: HTMLVideoElement | null) => {
-    if (el) localVideoEls.current.delete(el);
-  };
+  const selfAvatarUrl = useAuthStore.getState().user?.avatarUrl;
+  const showingSelfMain = ringingVideo || selfFocused;
+  const remoteHasVideo = remoteVideo && Boolean(remoteStreamRef.current);
 
   const screen = (
     <>
@@ -855,14 +1071,14 @@ export function CallModal() {
         <button
           type="button"
           onClick={() => setCallMinimized(false)}
-          className="fixed inset-x-0 top-0 z-[80] flex items-center gap-2 px-4 py-2 text-left text-white"
+          className="fixed inset-x-0 top-0 z-[85] flex items-center gap-2 px-4 py-2 text-left text-white"
           style={{ backgroundColor: phase === "incoming" ? "var(--primary)" : CallColors.ongoingBar }}
         >
-          {isVideoCall || cameraOn ? <Video size={20} color="#fff" /> : <Call size={20} color="#fff" />}
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
+          {isVideoCall || cameraOn ? <Video size={20} color="#fff" className="pointer-events-none" /> : <Call size={20} color="#fff" className="pointer-events-none" />}
+          <span className="pointer-events-none min-w-0 flex-1 truncate text-[13px] font-semibold">
             {peerName} · {phase === "incoming" ? t("calls_incoming_bar") : t("calls_ongoing_bar")}
           </span>
-          <span className="text-[15px] tabular-nums">{statusLine}</span>
+          <span className="pointer-events-none text-[15px] tabular-nums">{statusLine}</span>
         </button>
       )}
 
@@ -885,16 +1101,24 @@ export function CallModal() {
           <>
             {/* Stage */}
             <div className="absolute inset-0" onClick={chrome.toggle}>
-              {ringingVideo ? (
-                <video
-                  ref={(el) => (el ? localVideoRef(el) : undefined)}
-                  autoPlay
-                  muted
-                  playsInline
-                  className={cn("absolute inset-0 h-full w-full object-cover", facingMode === "user" && "-scale-x-100")}
-                />
-              ) : remoteVideo && remoteStreamRef.current ? (
-                <video ref={remoteVideoEl} autoPlay muted playsInline className="absolute inset-0 h-full w-full object-cover" />
+              {showingSelfMain ? (
+                localHasVideo ? (
+                  <video
+                    ref={(el) => (el ? localVideoRef(el) : undefined)}
+                    autoPlay
+                    muted
+                    playsInline
+                    className={cn("absolute inset-0 h-full w-full object-cover", facingMode === "user" && "-scale-x-100")}
+                  />
+                ) : (
+                  <AvatarBackdrop
+                    name={t("common_you")}
+                    src={selfAvatarUrl}
+                    status={ringingVideo ? remoteStatus : cameraOn ? null : t("calls_status_camera_off")}
+                  />
+                )
+              ) : remoteHasVideo ? (
+                <video ref={remoteVideoRef} autoPlay muted playsInline className="absolute inset-0 h-full w-full object-cover" />
               ) : (
                 <AvatarBackdrop name={peerName} src={call.peerAvatarUrl} status={remoteStatus} />
               )}
@@ -916,12 +1140,17 @@ export function CallModal() {
             {!ringingVideo && (
               <SelfPreview
                 chromeVisible={chrome.visible}
-                hasVideo={localHasVideo}
-                mirror={facingMode === "user"}
-                muted={!micOn}
-                youLabel={t("common_you")}
-                videoRef={localVideoRef}
-                dropVideo={dropLocalVideo}
+                hasVideo={selfFocused ? remoteHasVideo : localHasVideo}
+                mirror={!selfFocused && facingMode === "user"}
+                muted={selfFocused ? remoteMicMuted : !micOn}
+                youLabel={selfFocused ? peerName : t("common_you")}
+                avatarUrl={selfFocused ? call.peerAvatarUrl : selfAvatarUrl}
+                videoRef={selfFocused ? remoteVideoRef : localVideoRef}
+                dropVideo={selfFocused ? dropRemoteVideo : dropLocalVideo}
+                onTap={() => {
+                  chrome.poke();
+                  setSelfFocused((v) => !v);
+                }}
               />
             )}
 
@@ -937,8 +1166,8 @@ export function CallModal() {
                   chrome.visible ? "translate-y-0 opacity-100" : "-translate-y-6 opacity-0"
                 )}
               >
-                <div className={cn("flex h-10 items-center", chrome.visible && "pointer-events-auto")}>
-                  <div className="flex w-16 justify-start">
+                <div className={cn("flex h-10 items-center gap-2", chrome.visible && "pointer-events-auto")}>
+                  <div className="flex w-11 sm:w-16 shrink-0 justify-start">
                     {live && (
                       <button
                         type="button"
@@ -967,7 +1196,7 @@ export function CallModal() {
                       </span>
                     </Glass>
                   </div>
-                  <div className="flex w-16 justify-end">
+                  <div className="flex w-11 sm:w-16 shrink-0 justify-end">
                     {connected && (
                       <button
                         type="button"
@@ -1019,6 +1248,10 @@ export function CallModal() {
         onRing={async (ids) => {
           setAddOpen(false);
           const id = activeCall?.callId;
+          if (id?.startsWith("dev-call-") || isDevLocalSession()) {
+            useChatStore.getState().showToast(t("calls_add_people_sent", { count: ids.length }));
+            return;
+          }
           const ok = id ? await addPeopleToOneToOne(id, ids, cameraOn) : false;
           useChatStore
             .getState()
@@ -1191,27 +1424,32 @@ function RingAction({
   );
 }
 
-/** Draggable corner preview of ourselves that snaps to the nearest corner (phone: _selfPreview). */
+/** Draggable corner preview that swaps main/corner view when clicked (phone: _selfPreview). */
 function SelfPreview({
   chromeVisible,
   hasVideo,
   mirror,
   muted,
   youLabel,
+  avatarUrl,
   videoRef,
   dropVideo,
+  onTap,
 }: {
   chromeVisible: boolean;
   hasVideo: boolean;
   mirror: boolean;
   muted: boolean;
   youLabel: string;
+  avatarUrl?: string | null;
   videoRef: (el: HTMLVideoElement | null) => void;
   dropVideo: (el: HTMLVideoElement | null) => void;
+  onTap: () => void;
 }) {
   const [corner, setCorner] = useState({ x: 1, y: -1 });
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const start = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
+  const movedRef = useRef(false);
   const videoEl = useRef<HTMLVideoElement | null>(null);
   const [vw, setVw] = useState(() => (typeof window === "undefined" ? 400 : window.innerWidth));
   const [vh, setVh] = useState(() => (typeof window === "undefined" ? 800 : window.innerHeight));
@@ -1229,42 +1467,64 @@ function SelfPreview({
     return () => dropVideo(el);
   }, [dropVideo, hasVideo]);
 
-  const w = Math.min(112, vw * 0.3);
-  const h = w * 1.45;
+  const w = Math.max(76, Math.min(112, vw * 0.28));
+  const h = Math.min(w * 1.45, Math.max(88, vh * 0.34));
   const m = 12;
   const top = chromeVisible ? 56 : m;
-  const bottom = Math.max(top, vh - (chromeVisible ? 104 : m) - h);
+  const bottom = Math.max(top, vh - (chromeVisible ? 96 : m) - h);
   const at = (c: { x: number; y: number }) => ({ x: c.x < 0 ? m : vw - m - w, y: c.y < 0 ? top : bottom });
   const pos = drag ?? at(corner);
 
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    movedRef.current = false;
     e.currentTarget.setPointerCapture(e.pointerId);
     start.current = { px: e.clientX, py: e.clientY, x: pos.x, y: pos.y };
   };
   const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const s = start.current;
     if (!s) return;
+    const dx = e.clientX - s.px;
+    const dy = e.clientY - s.py;
+    if (!movedRef.current && Math.hypot(dx, dy) <= 6) return;
+    movedRef.current = true;
     setDrag({
-      x: Math.min(vw - w, Math.max(0, s.x + e.clientX - s.px)),
-      y: Math.min(vh - h, Math.max(0, s.y + e.clientY - s.py)),
+      x: Math.min(vw - w, Math.max(0, s.x + dx)),
+      y: Math.min(vh - h, Math.max(0, s.y + dy)),
     });
   };
   const onUp = () => {
     const p = drag;
+    const didMove = movedRef.current;
     start.current = null;
-    if (p) setCorner({ x: p.x + w / 2 < vw / 2 ? -1 : 1, y: p.y + h / 2 < vh / 2 ? -1 : 1 });
+    movedRef.current = false;
+    if (didMove && p) {
+      setCorner({ x: p.x + w / 2 < vw / 2 ? -1 : 1, y: p.y + h / 2 < vh / 2 ? -1 : 1 });
+    }
     setDrag(null);
+    if (!didMove) {
+      onTap();
+    }
   };
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Switch camera view (${youLabel})`}
+      title="Click to switch view · Drag to move"
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onTap();
+        }
+      }}
       onClick={(e) => e.stopPropagation()}
       className={cn(
-        "absolute cursor-grab overflow-hidden rounded-[20px] bg-black shadow-[0_6px_16px_rgba(0,0,0,0.3)] active:cursor-grabbing",
+        "absolute cursor-pointer overflow-hidden rounded-[20px] border border-white/20 bg-black shadow-[0_6px_16px_rgba(0,0,0,0.3)] active:scale-[0.98]",
         !drag && "transition-all duration-[420ms] ease-[cubic-bezier(0.34,1.56,0.64,1)]"
       )}
       style={{ left: pos.x, top: pos.y, width: w, height: h }}
@@ -1281,8 +1541,11 @@ function SelfPreview({
           className={cn("h-full w-full object-cover", mirror && "-scale-x-100")}
         />
       ) : (
-        <AvatarBackdrop name={youLabel} compact />
+        <AvatarBackdrop name={youLabel} src={avatarUrl} compact />
       )}
+      <span className="pointer-events-none absolute bottom-1.5 left-1.5 max-w-[calc(100%-12px)] truncate rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white">
+        {youLabel}
+      </span>
       {muted && (
         <Glass className="absolute right-[6px] top-[6px] p-1">
           <MicrophoneSlash size={14} color="#fff" />

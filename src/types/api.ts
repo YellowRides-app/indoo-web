@@ -113,6 +113,8 @@ export const ConversationMemberSchema = z.object({
   pinnedAt: z.string().nullable().optional(),
   customWallpaperUrl: z.string().nullable().optional(),
   disappearingMessagesTtl: z.number().nullable().optional(),
+  // The other person of a 1:1 chat deleted their account.
+  isDeleted: z.boolean().default(false),
 });
 
 export type ConversationMember = z.infer<typeof ConversationMemberSchema>;
@@ -131,6 +133,7 @@ export const ConversationDtoSchema = z.object({
   lastMessageSenderId: z.string().nullable().optional(),
   participantIds: z.array(z.string()).optional(),
   members: z.array(ConversationMemberSchema).default([]),
+  disappearingMessagesTtl: z.number().nullable().optional(),
 });
 
 export type ConversationDto = z.infer<typeof ConversationDtoSchema>;
@@ -163,6 +166,7 @@ export const RawMessageSchema = z.object({
   bucket: z.number().optional().default(0),
   createdAt: z.union([z.number(), z.string()]).optional(),
   created_at: z.union([z.number(), z.string()]).optional(),
+  disappearing_at: z.number().nullable().optional(),
   editedAt: z.string().nullable().optional(),
   isDeleted: z.boolean().optional(),
   senderLang: z.string().nullable().optional(),
@@ -262,15 +266,22 @@ export const LinkedDeviceSchema = z.object({
 
 export type LinkedDevice = z.infer<typeof LinkedDeviceSchema>;
 
-export const PrivacySettingsSchema = z.object({
-  lastSeenVisibility: z.string().optional().default("everyone"),
-  onlineStatusVisibility: z.string().optional().default("everyone"),
-  profilePhotoVisibility: z.string().optional().default("everyone"),
-  aboutVisibility: z.string().optional().default("everyone"),
-  readReceiptsEnabled: z.boolean().optional().default(true),
-  groupAddPolicy: z.string().optional().default("everyone"),
-  statusVisibility: z.string().optional().default("contacts"),
-});
+export const PrivacySettingsSchema = z
+  .object({
+    lastSeenVisibility: z.string().optional().default("everyone"),
+    onlineStatusVisibility: z.string().optional().default("everyone"),
+    profilePhotoVisibility: z.string().optional().default("everyone"),
+    aboutVisibility: z.string().optional().default("everyone"),
+    readReceiptsEnabled: z.boolean().optional().default(true),
+    groupAddPolicy: z.string().optional().default("everyone"),
+    statusVisibility: z.string().optional().default("contacts"),
+    lastSeenExceptUserIds: z.array(z.string()).optional(),
+    profilePhotoExceptUserIds: z.array(z.string()).optional(),
+    aboutExceptUserIds: z.array(z.string()).optional(),
+    statusExceptUserIds: z.array(z.string()).optional(),
+    statusSelectedUserIds: z.array(z.string()).optional(),
+  })
+  .passthrough();
 
 export type PrivacySettings = z.infer<typeof PrivacySettingsSchema>;
 
@@ -354,6 +365,7 @@ export const StatusViewerSchema = z.object({
 export const StatusViewersResponseSchema = z.object({
   viewerCount: z.number().default(0),
   viewers: z.array(StatusViewerSchema).default([]),
+  readReceiptsEnabled: z.boolean().optional().default(true),
 });
 
 export type StatusViewersResponse = z.infer<typeof StatusViewersResponseSchema>;
