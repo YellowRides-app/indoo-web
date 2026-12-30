@@ -18,7 +18,7 @@ export interface SubscriptionStatus {
   available?: boolean;
   price?: string | null;
   currency?: string | null;
-  /** once | apple | google | cashfree: where the current plan is managed. */
+  /** once | trial | apple | google | cashfree | paypal: where the current plan is managed. */
   source?: string | null;
   /** periodEnd is a renewal date, not an end date. */
   autoRenew?: boolean;
@@ -28,6 +28,10 @@ export interface SubscriptionStatus {
   autopayAvailable?: boolean;
   /** Cashfree needs an email for a mandate and the account has none. */
   autopayNeedsEmail?: boolean;
+  /** Outside India: a monthly PayPal subscription instead of a single payment. */
+  paypalAvailable?: boolean;
+  /** Free days that start with the first translation; 0 once used. */
+  trialDays?: number;
 }
 
 const INK = "#111113";
@@ -46,6 +50,9 @@ function perDay(s: SubscriptionStatus): string {
 const fmt = (n: number) => String(n).replace(/(\d)(?=(\d{3})+$)/g, "$1,");
 
 const remainingOf = (s: SubscriptionStatus) => Math.min(s.charLimit, Math.max(0, s.charLimit - s.charsUsed));
+
+/** A plan that was paid for and has characters left; the free trial is not one. */
+const paidAndUsable = (s: SubscriptionStatus) => s.active && s.source !== "trial" && remainingOf(s) > 0;
 
 interface CashfreeCheckout {
   checkout: (o: { paymentSessionId: string; redirectTarget: "_modal" | "_self" }) => Promise<{
@@ -75,12 +82,13 @@ function loadCashfree(): Promise<CashfreeFactory> {
   });
 }
 
+/** A Cashfree mandate or a PayPal subscription. */
 const verifyAutopay = (subscriptionId: string) =>
   apiRequest<SubscriptionStatus>("/api/v1/subscription/autopay/verify", { method: "POST", body: { subscriptionId } });
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PAY_TAB = "indoochat-autopay";
-/** The mandate being paid for, so closing or reloading this page does not lose it. */
+/** The subscription being paid for, so closing or reloading this page does not lose it. */
 const PENDING = "indoochat-autopay-pending";
 const POLL_MS = 5_000;
 const POLL_FOR_MS = 10 * 60_000;
@@ -96,7 +104,7 @@ export function SubscriptionScreen() {
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
-  /** Id of the mandate being paid for in the other tab. */
+  /** Id of the subscription being paid for in the other tab. */
   const [waiting, setWaiting] = useState<string | null>(null);
   const checking = useRef(false);
 
@@ -123,7 +131,7 @@ export function SubscriptionScreen() {
       checking.current = true;
       try {
         const s = await verifyAutopay(id);
-        if (s.active && remainingOf(s) > 0) {
+        if (paidAndUsable(s)) {
           stopWaiting();
           setStatus(s);
           showToast(translate("plan_payment_done"));
@@ -184,6 +192,24 @@ export function SubscriptionScreen() {
     }
   };
 
+  const startPayPal = async () => {
+    setBusy(true);
+    // Opened during the click, or the browser blocks it. Blocked anyway: pay in this tab.
+    const tab = window.open("", PAY_TAB);
+    try {
+      const d = await apiRequest<{ subscriptionId: string; approveUrl: string }>("/api/v1/subscription/paypal", { method: "POST", body: {} });
+      localStorage.setItem(PENDING, d.subscriptionId);
+      (tab ?? window).location.href = d.approveUrl;
+      setWaiting(d.subscriptionId);
+    } catch {
+      tab?.close();
+      localStorage.removeItem(PENDING);
+      showToast(t("plan_payment_start_failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const cancelAutopay = async () => {
     setConfirmCancel(false);
     setBusy(true);
@@ -216,7 +242,7 @@ export function SubscriptionScreen() {
         const s = await apiRequest<SubscriptionStatus>("/api/v1/subscription/verify", { method: "POST", body: { orderId: d.orderId } });
         load();
         // A plan is only sold when none has characters left, so this is true only if the order was paid.
-        showToast(s.active && remainingOf(s) > 0 ? t("plan_payment_done") : t("plan_payment_not_confirmed"));
+        showToast(paidAndUsable(s) ? t("plan_payment_done") : t("plan_payment_not_confirmed"));
       } catch {
         showToast(t("plan_payment_not_confirmed"));
       } finally {
@@ -250,28 +276,34 @@ export function SubscriptionScreen() {
 
   const s = status;
   const remaining = remainingOf(s);
-  const daysLeft = s.periodEnd ? Math.min(9999, Math.max(0, Math.floor((new Date(s.periodEnd).getTime() - Date.now()) / 86_400_000))) : null;
-  const locked = s.active && remaining > 0;
+  const trial = s.active && s.source === "trial";
+  const daysLeft = s.periodEnd ? Math.min(9999, Math.max(0, Math[trial ? "ceil" : "floor"]((new Date(s.periodEnd).getTime() - Date.now()) / 86_400_000))) : null;
+  const locked = paidAndUsable(s);
   const date = s.periodEnd ? new Date(s.periodEnd).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
   /** Renews by itself, or was bought in a store and still runs. */
   const managed = s.active && (!!s.autoRenew || s.source === "apple" || s.source === "google");
   const autopay = !!s.autopayAvailable;
+  const paypal = !!s.paypalAvailable;
+  /** Renewed by us, so it is cancelled here and not in a store. */
+  const ours = s.source === "cashfree" || s.source === "paypal";
   const price = s.price ? money(s) : "";
   const action = managed
-    ? s.source === "cashfree"
+    ? ours
       ? { label: t("plan_cancel_autopay"), run: () => setConfirmCancel(true), danger: true }
       : null
     : locked
       ? { label: date ? t("plan_active_until", { date }) : t("plan_active") }
       : autopay
         ? { label: t("web_plan_autopay", { price }), run: startAutopay }
-        : s.available
-          ? { label: s.active ? t("plan_renew", { price }) : t("plan_continue", { price }), run: buy }
-          : null;
+        : paypal
+          ? { label: t("web_plan_paypal", { price }), run: startPayPal }
+          : s.available
+            ? { label: s.active && !trial ? t("plan_renew", { price }) : t("plan_continue", { price }), run: buy }
+            : null;
   const note = managed
     ? [
         s.autoRenew && remaining === 0 ? t("plan_chars_return", { date }) : !s.autoRenew ? t("plan_active_until", { date }) : "",
-        s.source !== "cashfree" ? t("plan_manage_elsewhere") : "",
+        ours ? "" : t("plan_manage_elsewhere"),
       ]
         .filter(Boolean)
         .join(" · ")
@@ -279,15 +311,17 @@ export function SubscriptionScreen() {
       ? t("plan_renew_later")
       : autopay
         ? t("web_plan_autopay_note", { price })
-        : s.available
-          ? t("plan_secure_payment")
-          : "";
+        : paypal
+          ? t("web_plan_paypal_note", { price })
+          : s.available
+            ? t("plan_secure_payment")
+            : "";
   const askEmail = !managed && !locked && autopay && !!s.autopayNeedsEmail;
   const features: Array<{ icon: typeof Languages; title: string; sub: string }> = [
     { icon: Languages, title: t("plan_feature_chars"), sub: t("plan_feature_chars_desc") },
     { icon: Globe, title: t("plan_feature_langs"), sub: t("plan_feature_langs_desc") },
     { icon: Sparkles, title: t("plan_feature_auto"), sub: t("plan_feature_auto_desc") },
-    autopay || managed || !s.available
+    autopay || paypal || managed || !s.available
       ? { icon: CalendarDays, title: t("plan_feature_cancel"), sub: t("plan_feature_cancel_desc") }
       : { icon: CalendarDays, title: t("plan_feature_no_debit"), sub: t("plan_feature_no_debit_desc") },
   ];
@@ -302,11 +336,16 @@ export function SubscriptionScreen() {
               <ChevronLeft className="h-6 w-6 text-white rtl:rotate-180" />
             </button>
             <span className="mt-1 rounded-[30px] px-3 py-1.5 text-[11px] font-semibold tracking-[2px]" style={{ color: GOLD, border: `1px solid ${GOLD}99` }}>
-              {s.active ? t("plan_premium_active").toUpperCase() : "INDOOCHAT PREMIUM"}
+              {trial ? t("plan_trial_active").toUpperCase() : s.active ? t("plan_premium_active").toUpperCase() : "INDOOCHAT PREMIUM"}
             </span>
             <p className="mt-5 whitespace-pre-line text-center text-[28px] font-semibold leading-[1.2] tracking-[-0.5px] text-white">
               {t("plan_tagline")}
             </p>
+            {!!s.trialDays && (
+              <p className="mt-3 text-center text-[15px] font-semibold" style={{ color: GOLD }}>
+                {t("plan_trial_offer", { days: s.trialDays })}
+              </p>
+            )}
             <span className="my-6 h-px w-8" style={{ background: `${GOLD}80` }} />
             {s.available ? (
               <>

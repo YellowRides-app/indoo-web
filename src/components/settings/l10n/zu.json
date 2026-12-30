@@ -639,7 +639,7 @@
   "chat_lock_state_on": "On",
   "chat_lock_open_reason": "Unlock to open this chat",
   "disappear_title": "Disappearing messages",
-  "disappear_hint": "New and existing messages in this chat disappear from phones after the selected time.",
+  "disappear_hint": "New messages in this chat disappear after the selected time. Existing messages are unaffected.",
   "disappear_24h": "24 hours",
   "disappear_7d": "7 days",
   "disappear_90d": "90 days",
@@ -745,6 +745,7 @@
   "status_music_unplayable": "This song can't be played. Choose another one.",
   "status_music_title": "Song title",
   "status_music_artist": "Artist",
+  "chat_account_deleted": "Lo muntu ususe i-akhawunti yakhe. Awukwazi ukumthumelela umlayezo noma ukumshayela.",
   "chat_only_admins_can_send": "Only admins can send messages",
   "status_emoji_no_recents": "No recent emoji",
   "groups_delete_left_group_message": "You're no longer in this group. Delete the chat from this device?",
@@ -850,7 +851,7 @@
   "safety_reason_other": "Okunye",
   "safety_report_block_failed": "Umbiko uthunyelwe. Ukuvimba kwehlulekile; sicela uzame futhi.",
   "safety_report_notice": "Imibiko iyabuyekezwa. Ukubika kuphela akumvimbi umuntu ngokuzenzakalelayo.",
-  "safety_report_consent_detail": "Umbhalo, incazelo nokunamathiselwe kwalo mlayezo kuphela okwabelwana ngakho nethimba lokuphepha. Eminye imilayezo ayifakiwe.",
+  "safety_report_share_detail": "Kwabiwa lo mlayezo kuphela, hhayi yonke ingxoxo. Uhlolwa inkampani yangaphandle ngokuzenzakalelayo, bese ubuyekezwa ithimba lethu lezokuphepha.",
   "safety_account_suspended": "I-akhawunti imisiwe",
   "safety_no_active_suspension": "I-akhawunti yakho ayimisiwe",
   "safety_policy_violation": "Ukwephulwa kwenqubomgomo",
@@ -981,7 +982,7 @@
   "translation_lang_roman": "{language} (typed in English letters)",
   "translation_lang_hinglish": "Hinglish (Hindi + English)",
   "translation_lang_mixed": "Mixed languages",
-  "translation_smart_cloud_disclaimer": "In Smart Mode, messages are processed by IndooChat's servers and may be sent to Google Translate. They stay encrypted in transit.",
+  "translation_smart_cloud_disclaimer": "In Smart Mode, messages are processed by IndooChat's servers and may be sent to a third party. They stay encrypted in transit.",
   "web_add_list_button": "+ Uhlu",
   "web_alerts_browser_desktop": "Izexwayiso zedeskithophu yesiphequluli",
   "web_alerts_in_app_sounds_desc": "Dlala i-IndooChat ukuthumela, ukuthola kanye nokushaya amathoni",
@@ -1372,5 +1373,7 @@
   "plan_feature_auto": "Automatic translation",
   "plan_feature_no_debit": "No auto-debit",
   "plan_active": "Plan active",
-  "plan_payment_cancelled": "Payment cancelled"
+  "plan_payment_cancelled": "Payment cancelled",
+  "plan_trial_active": "Ukuzama Kwamahhala · Kuyasebenza",
+  "plan_trial_offer": "Izinsuku ezi-{days} mahhala, kusukela ekuhumusheni kwakho kokuqala"
 }

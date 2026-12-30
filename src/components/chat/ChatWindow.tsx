@@ -450,6 +450,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   const isTyping = typerIds.length > 0;
   const selectedMessages = visibleMessages.filter((m) => selectedMessageIds.includes(m.id));
   const hasSelection = selectedMessages.length > 0;
+  const canForward = hasSelection && selectedMessages.every((m) => m.contentType !== "view_once");
 
   // Groups: POST /group-calls (joins the call already running there); 1:1: POST /calls.
   const startCall = (callType: "VOICE" | "VIDEO") => {
@@ -507,7 +508,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
     </span>
   ) : isGroup ? (
     (chat.memberCount ?? 0) > 0 ? t("chat_membercount_members", { memberCount: chat.memberCount ?? 0 }) : null
-  ) : chat.kind === "direct" ? (
+  ) : chat.isPeerDeleted ? null : chat.kind === "direct" ? (
     <PresenceSubtitle peerUserId={chat.peerUserId} />
   ) : (
     chat.subtitle || null
@@ -565,11 +566,11 @@ export function ChatWindow({ chatId }: { chatId: string }) {
             <button
               type="button"
               title={t("chat_action_forward")}
-              disabled={!hasSelection}
+              disabled={!canForward}
               onClick={() => setForwardMessages(selectedMessages)}
               className={appBarIconBtn}
             >
-              <ForwardIcon size={22} color={hasSelection ? "var(--appbar-icons)" : "var(--text-tertiary)"} />
+              <ForwardIcon size={22} color={canForward ? "var(--appbar-icons)" : "var(--text-tertiary)"} />
             </button>
             <button
               type="button"
@@ -641,7 +642,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                 {subtitle && <p className="truncate text-[12px] text-[var(--text-secondary)]">{subtitle}</p>}
               </div>
             </button>
-            {(isGroup || (chat.kind === "direct" && chat.peerUserId)) && (
+            {(isGroup || (chat.kind === "direct" && chat.peerUserId && !chat.isPeerDeleted)) && (
               <>
                 <button type="button" onClick={() => startCall("VIDEO")} title={t("calls_action_video_call")} className={appBarIconBtn}>
                   <Video className="h-[22px] w-[22px]" />
@@ -886,7 +887,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
         <div className="flex shrink-0 gap-3 border-t border-[var(--appbar-border)] bg-[color-mix(in_srgb,var(--appbar-bg)_95%,transparent)] px-4 py-3 backdrop-blur-md">
           <button
             type="button"
-            disabled={!hasSelection}
+            disabled={!canForward}
             onClick={() => setForwardMessages(selectedMessages)}
             className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full border border-[var(--appbar-border)] text-[15px] font-medium text-[var(--primary)] disabled:opacity-40"
           >
@@ -912,6 +913,8 @@ export function ChatWindow({ chatId }: { chatId: string }) {
           lockReason={
             chat.isOfficial
               ? t("official_only_indoochat_can_send")
+              : chat.isPeerDeleted
+              ? t("chat_account_deleted")
               : chat.kind === "channel" && !chat.isAdmin
                 ? t("chat_only_admins_can_send")
                 : isGroup && groupSendLock === "notParticipant"

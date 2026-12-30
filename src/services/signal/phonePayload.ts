@@ -115,7 +115,7 @@ export function webMetaToPhonePayload(
   if (meta.statusReply) phoneMeta.statusReply = meta.statusReply;
   if (meta.forwarded) phoneMeta.forwarded = true;
   if (meta.e2ee?.k && mediaUrl) {
-    phoneMeta.e2ee = { v: 1, k: meta.e2ee.k, ext: meta.e2ee.ext ?? "", ...(meta.e2ee.tk ? { tk: meta.e2ee.tk } : {}) };
+    phoneMeta.e2ee = { v: 1, k: meta.e2ee.k, ext: meta.e2ee.ext ?? "", ...(meta.e2ee.tk ? { tk: meta.e2ee.tk } : {}), ...(meta.e2ee.p ? { p: meta.e2ee.p } : {}) };
   }
 
   const d: Record<string, unknown> = { text, lang: opts.lang || "en", mt };
@@ -129,6 +129,65 @@ export function webMetaToPhonePayload(
   }
   const t = mt === "image" ? PAYLOAD_TYPE.image : mt === "document" ? PAYLOAD_TYPE.file : PAYLOAD_TYPE.text;
   return JSON.stringify({ v: 1, t, d });
+}
+
+function isViewOnce(meta: unknown): boolean {
+  const m = (meta && typeof meta === "object" ? meta : {}) as PhoneMeta;
+  return m.viewOnce === true || m.isViewOnce === true;
+}
+
+/**
+ * What this browser may keep of a payload. A view-once photo or video opens one
+ * time, on the phone: its link, file key, blurred preview and caption are dropped
+ * here, so nothing on the web can show it. Other payloads are returned unchanged.
+ */
+export function withoutViewOnceMedia(plaintext: string): string {
+  if (!plaintext.includes("iewOnce")) return plaintext;
+  try {
+    const p = JSON.parse(plaintext) as { v?: unknown; t?: unknown; d?: Record<string, unknown> };
+    if (!p?.d || !isViewOnce(p.d.meta)) return plaintext;
+    const m = p.d.meta as PhoneMeta;
+    const meta = { viewOnce: true, opened: m.opened === true, cid: m.cid };
+    return JSON.stringify({ v: p.v, t: p.t, d: { mt: p.d.mt, meta } });
+  } catch {
+    return plaintext;
+  }
+}
+
+/** One message of the history file a phone sends to a new browser (history_sync_service.dart). */
+export interface PhoneHistoryMessage {
+  /** The sender's client id. */
+  id: string;
+  /** Sender; "me" for the phone's own messages. */
+  s: string;
+  /** Sent by me. */
+  o: boolean;
+  t?: string;
+  mt?: string;
+  at: number;
+  u?: string;
+  meta?: Record<string, unknown>;
+  lang?: string;
+  r?: { id?: string; t?: string; n?: string };
+  rx?: Record<string, string[]>;
+  st?: boolean;
+  status?: string;
+}
+
+/** History message → the payload JSON its live copy carries, without view-once media. */
+export function historyToPhonePayload(m: PhoneHistoryMessage): string {
+  const t = m.mt === "image" ? PAYLOAD_TYPE.image : m.mt === "document" ? PAYLOAD_TYPE.file : PAYLOAD_TYPE.text;
+  const d = {
+    text: m.t ?? "",
+    lang: m.lang,
+    mt: m.mt,
+    mediaUrl: m.u,
+    meta: m.meta,
+    rId: m.r?.id,
+    rTxt: m.r?.t,
+    rName: m.r?.n,
+  };
+  return withoutViewOnceMedia(JSON.stringify({ v: 1, t, d }));
 }
 
 /** Phone payload JSON string (or legacy raw text) → web meta. */
@@ -145,6 +204,9 @@ export function phonePayloadToWebMeta(plaintext: string): RichMessageMeta {
   }
 
   const m = (typeof d.meta === "object" && d.meta ? d.meta : {}) as PhoneMeta;
+  if (isViewOnce(m)) {
+    return { kind: "view_once", viewOnce: { video: d.mt === "video", opened: m.opened === true } };
+  }
   if (m.web && typeof m.web === "object" && typeof (m.web as RichMessageMeta).kind === "string") {
     return m.web as RichMessageMeta;
   }
@@ -219,7 +281,7 @@ export function phonePayloadToWebMeta(plaintext: string): RichMessageMeta {
   if (m.forwarded === true) meta.forwarded = true;
   const e2ee = m.e2ee as Record<string, unknown> | undefined;
   if (e2ee && typeof e2ee === "object" && str(e2ee.k)) {
-    meta.e2ee = { v: num(e2ee.v) ?? 1, k: str(e2ee.k), ext: str(e2ee.ext), tk: str(e2ee.tk) };
+    meta.e2ee = { v: num(e2ee.v) ?? 1, k: str(e2ee.k), ext: str(e2ee.ext), tk: str(e2ee.tk), p: str(e2ee.p) };
   }
   const rId = str(d.rId);
   if (rId) {

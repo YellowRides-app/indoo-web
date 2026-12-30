@@ -32,6 +32,7 @@ import { useChatStore } from "@/store/useChatStore";
 import { VoiceNotePlayer } from "@/components/chat/VoiceNotePlayer";
 import { PollBubble } from "@/components/chat/bubbles/PollBubble";
 import { ContactBubble } from "@/components/chat/bubbles/ContactBubble";
+import { ViewOnceBubble } from "@/components/chat/bubbles/ViewOnceBubble";
 import { LocationBubble } from "@/components/chat/bubbles/LocationBubble";
 import { useBubbleGestures } from "@/components/chat/bubbles/useBubbleGestures";
 import { MessageActionsSheet } from "@/components/chat/MessageActionsSheet";
@@ -403,15 +404,25 @@ export function MessageBubble({
         <div className="space-y-1.5">
           <div
             className={cn(
-              "flex h-40 w-[240px] max-w-full items-center justify-center rounded-xl text-[12px]",
+              "relative flex h-40 w-[240px] max-w-full items-center justify-center overflow-hidden rounded-xl text-[12px]",
               isOwn ? "bg-black/15 text-white/85" : "bg-[var(--bg-secondary)] text-[var(--text-secondary)]"
             )}
           >
-            {e2eeMedia.failed ? (
-              t("media_error_loading_image", undefined, "Error loading image")
-            ) : (
-              <span className="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            {meta?.e2ee?.p && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`data:image/jpeg;base64,${meta.e2ee.p}`}
+                alt=""
+                className="absolute inset-0 h-full w-full scale-110 object-cover blur-md"
+              />
             )}
+            <span className={cn("relative", meta?.e2ee?.p && "rounded-full bg-black/50 p-2.5 text-white")}>
+              {e2eeMedia.failed ? (
+                t("media_error_loading_image", undefined, "Error loading image")
+              ) : (
+                <span className="block h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
+              )}
+            </span>
           </div>
           {meta?.text && message.contentType !== "document" && <p className="text-[14px]">{meta.text}</p>}
         </div>
@@ -442,6 +453,11 @@ export function MessageBubble({
           </button>
         </div>
       );
+    }
+
+    // view_once_bubble.dart
+    if (message.contentType === "view_once") {
+      return <ViewOnceBubble message={message} isOwn={isOwn} />;
     }
 
     // contact_bubble.dart

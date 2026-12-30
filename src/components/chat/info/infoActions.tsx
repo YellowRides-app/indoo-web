@@ -256,26 +256,34 @@ export function disappearLabel(t: T, ttl?: number | null): string {
 export function DisappearingSheet({ chat, open, onClose }: { chat: LocalChat; open: boolean; onClose: () => void }) {
   const t = useT();
   const current = chat.disappearingTtl ?? 0;
+  const [saving, setSaving] = useState(false);
   const pick = async (ttl: number) => {
-    onClose();
-    await indooDb.chats.update(chat.id, { disappearingTtl: ttl });
-    chatService.setDisappearingMessages(chat.id, ttl).catch(() => undefined);
-    // Group-wide setting on the server, so every member's app applies it.
-    if (chat.kind === "group") {
-      chatService.updateGroup(chat.id, { disappearingMessagesTtl: ttl }).catch(() => undefined);
+    if (saving) return;
+    setSaving(true);
+    try {
+      await chatService.setDisappearingMessages(chat.id, ttl);
+      onClose();
+    } catch {
+      toast(t("profile_could_not_save_check_your"));
+    } finally {
+      setSaving(false);
     }
   };
   return (
     <InfoSheet open={open} onClose={onClose} title={t("disappear_title")}>
       <SheetHint>{t("disappear_hint")}</SheetHint>
+      <div role="group" aria-label={t("disappear_title")} aria-busy={saving}>
       {DISAPPEAR_OPTIONS.map((o) => (
         <SheetRow
           key={o.key}
           label={t(o.key)}
+          selected={o.ttl === current}
+          disabled={saving}
           trailing={o.ttl === current ? <Check className="h-5 w-5 text-[var(--primary)]" /> : null}
           onClick={() => pick(o.ttl)}
         />
       ))}
+      </div>
     </InfoSheet>
   );
 }

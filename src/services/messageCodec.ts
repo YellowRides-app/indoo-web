@@ -54,7 +54,11 @@ export function previewForMeta(parsed: RichMessageMeta): string {
                       ? parsed.contactName || "Contact"
                       : parsed.kind === "poll"
                         ? `Poll: ${parsed.pollQuestion || "Vote"}`
-                        : "")
+                        : parsed.kind === "view_once"
+                          ? parsed.viewOnce?.video
+                            ? "Video"
+                            : "Photo"
+                          : "")
   );
 }
 
@@ -169,6 +173,7 @@ export function normalizeRestMessage(raw: RawMessage): LocalMessage {
     status: raw.status ?? 0,
     bucket: raw.bucket ?? 0,
     createdAt,
+    disappearingAt: raw.disappearing_at ?? null,
     editedAt: raw.editedAt ?? null,
     isEdited: Boolean(raw.editedAt),
     isDeleted: Boolean(raw.isDeleted),
@@ -270,7 +275,8 @@ export function normalizeWsMessage(payload: WsMessageCreatedPayload): LocalMessa
     mediaKey: payload.mediaKey ?? null,
     status: 1,
     bucket: payload.bucket ?? 0,
-    createdAt: Date.now(),
+    createdAt: payload.timestamp ?? Date.now(),
+    disappearingAt: payload.disappearingAt ?? null,
   };
 }
 

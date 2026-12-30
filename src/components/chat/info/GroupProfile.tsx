@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronRight, MoreVertical } from "lucide-react";
+import { ChevronRight, MoreVertical, Timer } from "lucide-react";
 import {
   ArrowRight3,
   Brush2,
@@ -19,7 +19,6 @@ import {
   SearchNormal,
   SecuritySafe,
   Setting2,
-  ShieldTick,
   Star,
   User as UserIcon,
   UserAdd,
@@ -351,8 +350,8 @@ export function GroupProfile({
           onClick={() => setSheet("lock")}
         />
         <SectionItem
-          icon={<ShieldTick size={20} color="currentColor" />}
-          title={t("group_advanced_chat_privacy")}
+          icon={<Timer size={20} color="currentColor" />}
+          title={t("disappear_title")}
           trailingText={disappearLabel(t, chat.disappearingTtl)}
           onClick={() => setSheet("disappear")}
         />

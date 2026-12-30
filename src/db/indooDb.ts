@@ -9,6 +9,8 @@ export interface LocalChat {
   subtitle?: string;
   avatarUrl?: string | null;
   peerUserId?: string | null;
+  /** 1:1 chats: the other person deleted their account. */
+  isPeerDeleted?: boolean;
   lastMessagePreview: string;
   lastMessageAt: number;
   lastMessageSenderId?: string | null;
@@ -41,6 +43,7 @@ export type MessageContentType =
   | "location"
   | "live_location"
   | "poll"
+  | "view_once"
   | "system"
   | "undecryptable"
   | "status_reply";
@@ -96,14 +99,16 @@ export interface RichMessageMeta {
   scamWarning?: string;
   blockedMedia?: boolean;
   linkPreview?: { title?: string; description?: string; url: string; domain?: string };
-  /** Phone media key: {v:1, k (base64 AES-256-GCM key), ext, tk?}. */
-  e2ee?: { v?: number; k?: string; ext?: string; tk?: string; key?: string; iv?: string };
+  /** Phone media key: {v:1, k (base64 AES-256-GCM key), ext, tk?, p?}. */
+  e2ee?: { v?: number; k?: string; ext?: string; tk?: string; p?: string; key?: string; iv?: string };
   replyTo?: {
     id: string;
     senderName: string;
     preview: string;
   };
   forwarded?: boolean;
+  /** View once: opens on the phone only, so this browser keeps no link, key or caption. */
+  viewOnce?: { video: boolean; opened: boolean };
   pollId?: string;
   pollQuestion?: string;
   pollOptions?: string[];
@@ -128,6 +133,7 @@ export interface LocalMessage {
   status: number; // 0 = SENT, 1 = DELIVERED, 2 = READ, -1 = PENDING
   bucket: number;
   createdAt: number;
+  disappearingAt?: number | null;
   editedAt?: string | null;
   isEdited?: boolean;
   isDeleted?: boolean;
@@ -217,10 +223,39 @@ class IndooChatDatabase extends Dexie {
       e2eeKeys: "userId",
       translations: "key, messageId, targetLang, cachedAt",
     });
+    this.version(3).stores({
+      chats: "id, kind, lastMessageAt, isPinned, isArchived, unreadCount",
+      messages: "id, clientMessageId, conversationId, [conversationId+createdAt], createdAt, senderId, status, disappearingAt",
+      contacts: "userId, phone, displayName",
+      savedStickers: "id, packName, savedAt",
+      pendingOutbox: "clientMessageId, conversationId, createdAt",
+      e2eeKeys: "userId",
+      translations: "key, messageId, targetLang, cachedAt",
+    });
   }
 }
 
 export const indooDb = new IndooChatDatabase();
+
+export async function purgeDisappearingMessages(): Promise<void> {
+  await indooDb.transaction("rw", indooDb.messages, indooDb.chats, indooDb.translations,
+    indooDb.pendingOutbox, async () => {
+      const expired = await indooDb.messages.where("disappearingAt").belowOrEqual(Date.now()).toArray();
+      if (!expired.length) return;
+      const ids = expired.map((m) => m.id);
+      await indooDb.translations.where("messageId").anyOf(ids).delete();
+      await indooDb.pendingOutbox.bulkDelete(expired.map((m) => m.clientMessageId));
+      await indooDb.messages.bulkDelete(ids);
+      for (const chatId of new Set(expired.map((m) => m.conversationId))) {
+        const last = (await indooDb.messages.where("conversationId").equals(chatId).sortBy("createdAt")).pop();
+        await indooDb.chats.update(chatId, {
+          lastMessagePreview: last?.decodedText ?? "",
+          lastMessageAt: last?.createdAt ?? 0,
+          lastMessageSenderId: last?.senderId ?? null,
+        });
+      }
+    });
+}
 
 export const DEFAULT_STICKER_PACKS: SavedSticker[] = [
   { id: "stk-wave", label: "Hey!", emoji: "👋", url: "sticker://wave", packName: "Indoo Vibes", savedAt: 1 },

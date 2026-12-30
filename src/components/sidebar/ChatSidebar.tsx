@@ -867,6 +867,8 @@ function ChatRowPreview({ chat, isTyping, selfId }: { chat: LocalChat; isTyping:
   } else if (last && last.contentType === "voice_note") {
     const d = last.meta?.durationSecs;
     text = d ? `${t("chat_preview_voice")} (${Math.floor(d / 60)}:${String(Math.round(d % 60)).padStart(2, "0")})` : t("chat_preview_voice");
+  } else if (last && last.contentType === "view_once") {
+    text = t(last.meta?.viewOnce?.video ? "chat_preview_video" : "chat_preview_photo");
   } else if (last && PREVIEW_KEYS[last.contentType] && !last.meta?.text) {
     text = t(PREVIEW_KEYS[last.contentType]!);
   } else {

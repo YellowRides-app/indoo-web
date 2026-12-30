@@ -639,7 +639,7 @@
   "chat_lock_state_on": "On",
   "chat_lock_open_reason": "Unlock to open this chat",
   "disappear_title": "Disappearing messages",
-  "disappear_hint": "New and existing messages in this chat disappear from phones after the selected time.",
+  "disappear_hint": "New messages in this chat disappear after the selected time. Existing messages are unaffected.",
   "disappear_24h": "24 hours",
   "disappear_7d": "7 days",
   "disappear_90d": "90 days",
@@ -745,6 +745,7 @@
   "status_music_unplayable": "This song can't be played. Choose another one.",
   "status_music_title": "Song title",
   "status_music_artist": "Artist",
+  "chat_account_deleted": "Questa persona ha eliminato il suo account. Non puoi inviarle messaggi né chiamarla.",
   "chat_only_admins_can_send": "Only admins can send messages",
   "status_emoji_no_recents": "No recent emoji",
   "groups_delete_left_group_message": "You're no longer in this group. Delete the chat from this device?",
@@ -850,7 +851,7 @@
   "safety_reason_other": "Altro",
   "safety_report_block_failed": "Segnalazione inviata. Blocco non riuscito; riprova.",
   "safety_report_notice": "Le segnalazioni vengono esaminate. Segnalare non comporta il ban automatico di nessuno.",
-  "safety_report_consent_detail": "Con il team di sicurezza vengono condivisi solo testo, didascalia e allegato caricato di questo messaggio. Gli altri messaggi non sono inclusi.",
+  "safety_report_share_detail": "Viene condiviso solo questo messaggio, mai il resto della chat. Una terza parte lo controlla automaticamente, poi lo esamina il nostro team di sicurezza.",
   "safety_account_suspended": "Account sospeso",
   "safety_no_active_suspension": "Il tuo account non è sospeso",
   "safety_policy_violation": "Violazione delle norme",
@@ -981,7 +982,7 @@
   "translation_lang_roman": "{language} (typed in English letters)",
   "translation_lang_hinglish": "Hinglish (Hindi + English)",
   "translation_lang_mixed": "Mixed languages",
-  "translation_smart_cloud_disclaimer": "In Smart Mode, messages are processed by IndooChat's servers and may be sent to Google Translate. They stay encrypted in transit.",
+  "translation_smart_cloud_disclaimer": "In Smart Mode, messages are processed by IndooChat's servers and may be sent to a third party. They stay encrypted in transit.",
   "web_add_list_button": "+ Elenco",
   "web_alerts_browser_desktop": "Avvisi del browser sul desktop",
   "web_alerts_in_app_sounds_desc": "Ascolta i toni di invio, ricezione e chiamata di IndooChat",
@@ -1372,5 +1373,7 @@
   "plan_feature_auto": "Automatic translation",
   "plan_feature_no_debit": "No auto-debit",
   "plan_active": "Plan active",
-  "plan_payment_cancelled": "Payment cancelled"
+  "plan_payment_cancelled": "Payment cancelled",
+  "plan_trial_active": "Prova gratuita · Attiva",
+  "plan_trial_offer": "{days} giorni gratis, dalla tua prima traduzione"
 }

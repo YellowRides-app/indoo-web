@@ -639,7 +639,7 @@
   "chat_lock_state_on": "On",
   "chat_lock_open_reason": "Unlock to open this chat",
   "disappear_title": "Disappearing messages",
-  "disappear_hint": "New and existing messages in this chat disappear from phones after the selected time.",
+  "disappear_hint": "New messages in this chat disappear after the selected time. Existing messages are unaffected.",
   "disappear_24h": "24 hours",
   "disappear_7d": "7 days",
   "disappear_90d": "90 days",
@@ -745,6 +745,7 @@
   "status_music_unplayable": "This song can't be played. Choose another one.",
   "status_music_title": "Song title",
   "status_music_artist": "Artist",
+  "chat_account_deleted": "對方已刪除帳號，你無法向其傳送訊息或撥打電話。",
   "chat_only_admins_can_send": "Only admins can send messages",
   "status_emoji_no_recents": "No recent emoji",
   "groups_delete_left_group_message": "You're no longer in this group. Delete the chat from this device?",
@@ -850,7 +851,7 @@
   "safety_reason_other": "其他",
   "safety_report_block_failed": "檢舉已提交。封鎖失敗，請再試一次。",
   "safety_report_notice": "檢舉會經過審核。僅檢舉不會自動停權對方。",
-  "safety_report_consent_detail": "僅與安全團隊分享此訊息的文字、說明和已上傳的附件，不包含其他訊息。",
+  "safety_report_share_detail": "只會分享這則訊息，絕不會分享其他聊天內容。先由第三方自動檢查，再由我們的安全團隊審核。",
   "safety_account_suspended": "帳號已停權",
   "safety_no_active_suspension": "你的帳號未被停權",
   "safety_policy_violation": "違反政策",
@@ -981,7 +982,7 @@
   "translation_lang_roman": "{language} (typed in English letters)",
   "translation_lang_hinglish": "Hinglish (Hindi + English)",
   "translation_lang_mixed": "Mixed languages",
-  "translation_smart_cloud_disclaimer": "In Smart Mode, messages are processed by IndooChat's servers and may be sent to Google Translate. They stay encrypted in transit.",
+  "translation_smart_cloud_disclaimer": "In Smart Mode, messages are processed by IndooChat's servers and may be sent to a third party. They stay encrypted in transit.",
   "web_add_list_button": "+ 列表",
   "web_alerts_browser_desktop": "瀏覽器桌面提醒",
   "web_alerts_in_app_sounds_desc": "播放 IndooChat 發送、接收和呼叫鈴聲",
@@ -1372,5 +1373,7 @@
   "plan_feature_auto": "Automatic translation",
   "plan_feature_no_debit": "No auto-debit",
   "plan_active": "Plan active",
-  "plan_payment_cancelled": "Payment cancelled"
+  "plan_payment_cancelled": "Payment cancelled",
+  "plan_trial_active": "免費試用 · 使用中",
+  "plan_trial_offer": "從首次翻譯起免費 {days} 天"
 }

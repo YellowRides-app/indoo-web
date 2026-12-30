@@ -254,7 +254,9 @@ export function MessageActionsSheet(p: MessageActionsSheetProps) {
             {p.onInfo && isOwn && (
               <MenuItem icon={<InfoCircle size={20} color="currentColor" />} label={t("chat_action_info")} onClick={act(p.onInfo)} />
             )}
-            <MenuItem icon={<Forward size={20} color="currentColor" />} label={t("chat_action_forward")} onClick={act(p.onForward)} />
+            {message.contentType !== "view_once" && (
+              <MenuItem icon={<Forward size={20} color="currentColor" />} label={t("chat_action_forward")} onClick={act(p.onForward)} />
+            )}
             {/* Web extra: copy the shown text to the clipboard. */}
             {text && (message.contentType === "text" || Boolean(message.meta?.text)) && (
               <MenuItem
