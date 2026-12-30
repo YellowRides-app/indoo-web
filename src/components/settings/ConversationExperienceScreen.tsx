@@ -318,6 +318,36 @@ export function ConversationExperienceScreen() {
         {/* THEME COLLECTIONS */}
         <ThemeCollectionsStrip />
 
+        {/* BUBBLE COLOR */}
+        <SectionHeader title={t("profile_bubble_style")} />
+        <div className="flex h-[70px] items-center overflow-x-auto px-4">
+          {BUBBLE_COLORS.map((color) => {
+            const selected = chatTheme.bubbleColor === color;
+            const bg = color ? argbToCss(color) : "var(--primary)";
+            return (
+              <button
+                key={color ?? "default"}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => update({ ...chatTheme, bubbleColor: color })}
+                className="relative me-4 mb-2 flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full"
+              >
+                {selected && <span className="absolute inset-0 rounded-full border-2 border-[color-mix(in_srgb,var(--primary)_30%,transparent)]" />}
+                <span
+                  className="flex h-[44px] w-[44px] items-center justify-center rounded-full"
+                  style={{ background: bg, boxShadow: selected ? `0 0 12px 2px color-mix(in srgb, ${bg} 40%, transparent)` : undefined }}
+                >
+                  {selected ? (
+                    <Check className="h-[22px] w-[22px] text-white" strokeWidth={3} />
+                  ) : color == null ? (
+                    <Sparkles className="h-4 w-4 text-white" />
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* ANIMATIONS & SOUNDS */}
         <SectionHeader title={t("profile_animations_sounds")} />
         <div className="mx-4 overflow-hidden rounded-[20px] border border-[color-mix(in_srgb,var(--chatlist-divider)_10%,transparent)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]">
@@ -499,36 +529,6 @@ export function ConversationExperienceScreen() {
                   )}
                 >
                   {preset.name}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* BUBBLE COLOR */}
-        <SectionHeader title={t("profile_bubble_style")} />
-        <div className="flex h-[70px] items-center overflow-x-auto px-4">
-          {BUBBLE_COLORS.map((color) => {
-            const selected = chatTheme.bubbleColor === color;
-            const bg = color ? argbToCss(color) : "var(--primary)";
-            return (
-              <button
-                key={color ?? "default"}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => update({ ...chatTheme, bubbleColor: color })}
-                className="relative me-4 mb-2 flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full"
-              >
-                {selected && <span className="absolute inset-0 rounded-full border-2 border-[color-mix(in_srgb,var(--primary)_30%,transparent)]" />}
-                <span
-                  className="flex h-[44px] w-[44px] items-center justify-center rounded-full"
-                  style={{ background: bg, boxShadow: selected ? `0 0 12px 2px color-mix(in srgb, ${bg} 40%, transparent)` : undefined }}
-                >
-                  {selected ? (
-                    <Check className="h-[22px] w-[22px] text-white" strokeWidth={3} />
-                  ) : color == null ? (
-                    <Sparkles className="h-4 w-4 text-white" />
-                  ) : null}
                 </span>
               </button>
             );
