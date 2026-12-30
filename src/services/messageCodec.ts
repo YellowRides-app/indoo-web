@@ -2,7 +2,7 @@ import { decodeCiphertext, encodeCiphertext, generateUuid } from "@/lib/utils";
 import type { LocalMessage, MessageContentType, RichMessageMeta } from "@/db/indooDb";
 import type { RawMessage } from "@/types/api";
 import type { WsMessageCreatedPayload } from "@/types/ws";
-import { registerPreviewBuilder, signalService, waitingPlaceholder } from "@/services/signal/signalService";
+import { registerPreviewBuilder, signalService, waitingPlaceholder, type ResolvedContent } from "@/services/signal/signalService";
 import { useAuthStore } from "@/store/useAuthStore";
 import { indooDb } from "@/db/indooDb";
 
@@ -221,6 +221,18 @@ export function signalExtraOf(raw: unknown): SignalExtra {
   };
 }
 
+function withContent(msg: LocalMessage, content: ResolvedContent): LocalMessage {
+  const revoked = content.meta?.revoked === true;
+  return {
+    ...msg,
+    decodedText: revoked ? "This message was deleted" : content.decodedText,
+    contentType: content.contentType,
+    meta: content.meta,
+    isDeleted: msg.isDeleted || revoked,
+    isEdited: msg.isEdited || content.meta?.edited === true,
+  };
+}
+
 /**
  * On a linked web session, reads a Signal message (decrypting once, or from the
  * local plaintext cache). Plain messages and sessions without a linked device
@@ -241,7 +253,7 @@ export async function applySignalToLocal(msg: LocalMessage, extra: SignalExtra):
   // cached when it sent it, or keep the local copy, never overwrite it with "".
   if (!msg.ciphertext) {
     const cached = await signalService.cached([msg.id, msg.clientMessageId]);
-    if (cached) return { ...msg, decodedText: cached.decodedText, contentType: cached.contentType, meta: cached.meta };
+    if (cached) return withContent(msg, cached);
     const local = (await indooDb.messages.get(msg.id)) ?? (await indooDb.messages.get(msg.clientMessageId));
     if (local && local.decodedText) {
       return { ...msg, ciphertext: local.ciphertext, decodedText: local.decodedText, contentType: local.contentType, meta: local.meta };
@@ -261,7 +273,7 @@ export async function applySignalToLocal(msg: LocalMessage, extra: SignalExtra):
       senderId: msg.senderId,
       ciphertext: msg.ciphertext,
     });
-    if (group) return { ...msg, decodedText: group.decodedText, contentType: group.contentType, meta: group.meta };
+    if (group) return withContent(msg, group);
   }
   const signalLike =
     Boolean(extra.deviceCopyMissing) ||
@@ -280,7 +292,7 @@ export async function applySignalToLocal(msg: LocalMessage, extra: SignalExtra):
     deviceCopyMissing: extra.deviceCopyMissing,
   });
   if (!content) return msg;
-  return { ...msg, decodedText: content.decodedText, contentType: content.contentType, meta: content.meta };
+  return withContent(msg, content);
 }
 
 export function normalizeWsMessage(payload: WsMessageCreatedPayload): LocalMessage {

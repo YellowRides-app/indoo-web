@@ -39,6 +39,7 @@ import { MessageActionsSheet } from "@/components/chat/MessageActionsSheet";
 import { VideoThumb } from "@/components/chat/MediaViewer";
 import { mediaService } from "@/services/mediaService";
 import { chatService } from "@/services/chatService";
+import { EDIT_WINDOW_MS } from "@/services/messageControl";
 import { soundService } from "@/services/soundService";
 import { looksForeign } from "@/services/foreignText";
 import { resolveReactionStyle, useAnimationPrefs, type ReactionStyle } from "@/components/settings/animationPrefs";
@@ -113,12 +114,14 @@ function AlbumTile({
   extraCount: number;
   onClick: () => void;
 }) {
+  const t = useT();
   const authed = useAuthedSrc(item.mediaUrl);
   const src = item.mediaUrl.includes("/media/") ? authed : (authed ?? item.mediaUrl);
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-label={item.kind === "video" ? t("web_a11y_open_video", undefined, "Open video") : t("web_a11y_open_photo", undefined, "Open photo")}
       className="relative aspect-square overflow-hidden bg-black/20"
     >
       {!src ? (
@@ -1413,7 +1416,7 @@ export function MessageBubble({
           canTranslate={!isOwn && message.contentType === "text" && Boolean(message.decodedText.trim())}
           onReply={() => onReply(message)}
           onEdit={
-            isOwn && !message.isDeleted && message.contentType === "text"
+            isOwn && !message.isDeleted && message.contentType === "text" && message.status >= 0 && Date.now() - message.createdAt < EDIT_WINDOW_MS
               ? () => useChatStore.getState().setEditingMessage(message)
               : undefined
           }

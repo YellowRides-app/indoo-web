@@ -190,6 +190,13 @@ const E2EE_RAW_CACHE_NAME = "indoochat-e2ee-raw-v1";
 const decrypted = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();
 
+/** Signing out: drops the downloaded (still encrypted) files and the decrypted ones in memory. */
+export async function clearSavedChatMedia(): Promise<void> {
+  decrypted.forEach((objectUrl) => URL.revokeObjectURL(objectUrl));
+  decrypted.clear();
+  if (typeof caches !== "undefined") await caches.delete(E2EE_RAW_CACHE_NAME).catch(() => false);
+}
+
 async function loadDecrypted(url: string, keyB64: string, mime: string): Promise<string> {
   const cached = decrypted.get(url);
   if (cached) return cached;

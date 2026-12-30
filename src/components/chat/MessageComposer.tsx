@@ -390,18 +390,11 @@ export function MessageComposer({
     }
 
     if (activeEdit) {
-      void chatService.editMessage(
-        chatId,
-        activeEdit,
-        textToSend,
-        translationInfo
-          ? {
-              translatedFrom: translationInfo.from,
-              translatedTo: translationInfo.to,
-              originalText: translationInfo.original,
-            }
-          : undefined
-      ).catch(() => undefined);
+      void chatService.editMessage(chatId, activeEdit, textToSend).catch(() => {
+        setDraft(textToSend);
+        setEditingMessage(activeEdit);
+        useChatStore.getState().showToast(t("status_could_not_send_try_again"));
+      });
       return;
     }
 

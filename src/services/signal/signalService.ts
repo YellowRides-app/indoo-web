@@ -14,7 +14,7 @@ import { indooDb, type MessageContentType, type RichMessageMeta } from "@/db/ind
 import type { DeviceBundleJson, KeyBundleUpload } from "./signalCore";
 import type { IndexedDbSignalStore } from "./signalStore";
 import { isPrimaryDeviceId, signalDeviceNumber } from "./deviceNumber";
-import { phonePayloadToWebMeta, webMetaToPhonePayload } from "./phonePayload";
+import { phonePayloadToWebMeta, webMetaToPhonePayload, changedPayload } from "./phonePayload";
 import {
   advance,
   base64ToBytes,
@@ -480,6 +480,50 @@ class SignalService {
       if (base64First2(msg.ciphertext) !== 0x0a) this.topUpSoon();
       return contentFromPlaintext(plaintext);
     });
+  }
+
+  /** Rewrites the saved payload of a message that was edited, deleted for everyone or opened. */
+  async changeSaved(ids: string[], change: { text?: string; revoked?: boolean; opened?: boolean }): Promise<void> {
+    const r = await this.ready();
+    if (!r) return;
+    for (const id of new Set(ids.filter(Boolean))) {
+      const row = await r.store.getPlaintext(id);
+      if (row) await r.store.putPlaintext([id], row.conversationId, changedPayload(row.plaintext, change));
+    }
+  }
+  async isControlDone(clientMessageId: string): Promise<boolean> {
+    const r = await this.ready();
+    return r ? (await r.store.getFlag<boolean>(`ctl:${clientMessageId}`)) === true : false;
+  }
+  async markControlDone(clientMessageId: string): Promise<void> {
+    const r = await this.ready();
+    await r?.store.setFlag(`ctl:${clientMessageId}`, true);
+  }
+
+  /**
+   * The 60-digit number two people compare: a hash of both phones' identity
+   * keys (signal_protocol_service.dart getFingerprint), in a fixed order so
+   * both sides see the same digits. A key this browser already uses wins over
+   * the server's list. Null when a key is not known.
+   */
+  async safetyNumber(peerId: string): Promise<string | null> {
+    const r = await this.ready();
+    if (!r || !peerId) return null;
+    const keyOf = async (userId: string): Promise<Uint8Array | null> => {
+      const known = await r.store.getIdentity(`${userId}.${await signalDeviceNumber(null)}`);
+      if (known) return new Uint8Array(known);
+      const phone = (await this.devicesOf(userId))?.find((d) => d.primary === true || isPrimaryDeviceId(d.device_id));
+      return phone ? base64ToBytes(phone.identity_key) : null;
+    };
+    const keys = await Promise.all([keyOf(r.session.userId), keyOf(peerId)]);
+    if (!keys[0] || !keys[1]) return null;
+    const sorted = (keys as Uint8Array[]).map((k) => Array.from(k)).sort((a, b) => {
+      const i = a.findIndex((v, at) => v !== b[at]);
+      return i < 0 ? 0 : a[i] - b[i];
+    });
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(sorted.flat())));
+    const decimal = BigInt(Array.from(hash, (b) => String(b).padStart(3, "0")).join("")).toString();
+    return (decimal.padStart(60, "0").slice(0, 60).match(/.{5}/g) ?? []).join(" ");
   }
 
   /** Allows another decrypt attempt of a message that failed (Retry button). */

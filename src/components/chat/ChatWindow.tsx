@@ -39,6 +39,7 @@ import { indooDb, type LocalMessage } from "@/db/indooDb";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
 import { chatService } from "@/services/chatService";
+import { REVOKE_WINDOW_MS } from "@/services/messageControl";
 import { startOneToOneCall } from "@/components/calls/callApi";
 import { startGroupCall } from "@/components/calls/groupCallController";
 import { useChatCallLog } from "@/components/chat/useChatCallLog";
@@ -358,7 +359,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
 
   useEffect(() => {
     if (!chat) return;
-    chatService.syncMessages(chatId, chat.kind).then((synced) => {
+    chatService.syncMessages(chatId, chat.kind, true).then((synced) => {
       markVisibleUnreadAsRead(synced);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -545,8 +546,10 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   const deleteSelected = async (deleteFor: "me" | "everyone" = "me") => {
     const targets = deleteTargets ?? selectedMessages;
     setDeleteTargets(null);
-    for (const m of targets) {
-      await chatService.deleteMessage(chatId, m.id, deleteFor);
+    try {
+      for (const m of targets) await chatService.deleteMessage(chatId, m.id, deleteFor);
+    } catch {
+      showToast(t("status_could_not_send_try_again"));
     }
     if (selectionMode) exitSelection();
   };
@@ -563,7 +566,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   // "Delete for everyone" only for my own, not-yet-deleted messages (like the phone).
   const canDeleteForEveryone =
     deleteCount > 0 &&
-    (deleteTargets ?? []).every((m) => (m.senderId === user?.userId || m.senderId === "me") && !m.isDeleted && m.status >= 0);
+    (deleteTargets ?? []).every((m) => (m.senderId === user?.userId || m.senderId === "me") && !m.isDeleted && m.status >= 0 && Date.now() - m.createdAt < REVOKE_WINDOW_MS);
 
   const lastMessage = visibleMessages[visibleMessages.length - 1];
   const lastIncomingMessage =
@@ -697,6 +700,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                   setInChatQuery("");
                   setHighlightedId(null);
                 }}
+                aria-label={t("web_a11y_clear_search", undefined, "Clear search")}
                 className={appBarIconBtn}
               >
                 <X className="h-5 w-5" />
@@ -797,7 +801,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                       {t("chat_verify_safety_number")}
                     </DropdownMenu.Item>
                   )}
-                  {chat.kind === "direct" && chat.peerUserId && (
+                  {chat.kind === "direct" && chat.peerUserId && !chat.isPeerDeleted && (
                     <DropdownMenu.Item
                       onSelect={async () => {
                         const existing = await indooDb.contacts.get(chat.peerUserId!);

@@ -516,6 +516,7 @@ export function StatusViewer({
                     type="button"
                     onClick={() => setMenuOpen(true)}
                     className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"
+                    aria-label={t("web_a11y_more_options", undefined, "More options")}
                   >
                     <More size={22} color="#fff" />
                   </button>
