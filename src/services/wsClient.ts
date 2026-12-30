@@ -9,6 +9,7 @@ import { reactionSync } from "@/services/reactionSync";
 import { setUserReaction } from "@/lib/reactions";
 import { applySignalToLocal, normalizeWsMessage, signalExtraOf } from "@/services/messageCodec";
 import { signalService } from "@/services/signal/signalService";
+import { applyControlMessage, isControlMessage } from "@/services/messageControl";
 import { loadPhoneHistory } from "@/services/historySync";
 import { soundService } from "@/services/soundService";
 import { notifyIncomingCall, notifyMessage } from "@/components/settings/notifications";
@@ -310,6 +311,14 @@ class IndooWebSocketClient {
       const msgCheck = WsMessageCreatedPayloadSchema.safeParse(inner);
       if (msgCheck.success) {
         const localMsg = await applySignalToLocal(normalizeWsMessage(msgCheck.data), signalExtraOf(inner));
+
+        if (isControlMessage(localMsg)) {
+          await applyControlMessage(localMsg);
+          if (localMsg.senderId !== selfId) {
+            this.sendDeliveryAck(localMsg.id, localMsg.conversationId, localMsg.bucket, localMsg.senderId);
+          }
+          return;
+        }
 
         // Deduplicate any optimistic clientMessageId row
         if (localMsg.clientMessageId && localMsg.clientMessageId !== localMsg.id) {
@@ -821,7 +830,10 @@ async function redecryptGroup(groupId: string) {
     .toArray();
   for (const m of waiting) {
     const next = await applySignalToLocal(m, {});
-    if (next.contentType !== "undecryptable") await indooDb.messages.put(next);
+    if (isControlMessage(next)) {
+      await indooDb.messages.delete(m.id);
+      await applyControlMessage(next);
+    } else if (next.contentType !== "undecryptable") await indooDb.messages.put(next);
   }
   const chat = await indooDb.chats.get(groupId);
   const last = (await indooDb.messages.where("conversationId").equals(groupId).sortBy("createdAt")).pop();

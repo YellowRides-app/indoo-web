@@ -46,6 +46,8 @@ export type MessageContentType =
   | "view_once"
   | "system"
   | "undecryptable"
+  /** Changes an earlier message (edit, delete, pin); never stored or shown. */
+  | "control"
   | "unsupported"
   | "status_reply";
 
@@ -121,6 +123,11 @@ export interface RichMessageMeta {
   allowMultipleAnswers?: boolean;
   isAnonymous?: boolean;
   pinnedAt?: number | null;
+  /** Set on a "control" message: what it changes (see messageControl.ts). */
+  control?: { ctl: string; target: string; text?: string };
+  /** Deleted for everyone / edited by its sender. */
+  revoked?: boolean;
+  edited?: boolean;
 }
 
 export interface LocalMessage {

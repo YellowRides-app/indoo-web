@@ -17,6 +17,8 @@ import {
 } from "@/types/api";
 import { getOrCreateDeviceId } from "@/lib/utils";
 import { indooDb } from "@/db/indooDb";
+import { clearAllChatDrafts } from "@/services/chatDrafts";
+import { clearSavedChatMedia } from "@/services/e2eeMedia";
 
 const CACHE_OWNER_KEY = "indoochat-cache-owner";
 
@@ -35,6 +37,10 @@ async function clearLocalChatCache(): Promise<void> {
   } catch {
     // IndexedDB unavailable: nothing cached to leak.
   }
+  clearAllChatDrafts();
+  await clearSavedChatMedia();
+  const { chatService } = await import("@/services/chatService");
+  chatService.resetSyncTimes();
 }
 
 /** Result of POST /devices/link/start (IndooWeb Spec §3). */
