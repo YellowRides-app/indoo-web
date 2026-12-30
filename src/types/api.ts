@@ -266,15 +266,22 @@ export const LinkedDeviceSchema = z.object({
 
 export type LinkedDevice = z.infer<typeof LinkedDeviceSchema>;
 
-export const PrivacySettingsSchema = z.object({
-  lastSeenVisibility: z.string().optional().default("everyone"),
-  onlineStatusVisibility: z.string().optional().default("everyone"),
-  profilePhotoVisibility: z.string().optional().default("everyone"),
-  aboutVisibility: z.string().optional().default("everyone"),
-  readReceiptsEnabled: z.boolean().optional().default(true),
-  groupAddPolicy: z.string().optional().default("everyone"),
-  statusVisibility: z.string().optional().default("contacts"),
-});
+export const PrivacySettingsSchema = z
+  .object({
+    lastSeenVisibility: z.string().optional().default("everyone"),
+    onlineStatusVisibility: z.string().optional().default("everyone"),
+    profilePhotoVisibility: z.string().optional().default("everyone"),
+    aboutVisibility: z.string().optional().default("everyone"),
+    readReceiptsEnabled: z.boolean().optional().default(true),
+    groupAddPolicy: z.string().optional().default("everyone"),
+    statusVisibility: z.string().optional().default("contacts"),
+    lastSeenExceptUserIds: z.array(z.string()).optional(),
+    profilePhotoExceptUserIds: z.array(z.string()).optional(),
+    aboutExceptUserIds: z.array(z.string()).optional(),
+    statusExceptUserIds: z.array(z.string()).optional(),
+    statusSelectedUserIds: z.array(z.string()).optional(),
+  })
+  .passthrough();
 
 export type PrivacySettings = z.infer<typeof PrivacySettingsSchema>;
 
@@ -358,6 +365,7 @@ export const StatusViewerSchema = z.object({
 export const StatusViewersResponseSchema = z.object({
   viewerCount: z.number().default(0),
   viewers: z.array(StatusViewerSchema).default([]),
+  readReceiptsEnabled: z.boolean().optional().default(true),
 });
 
 export type StatusViewersResponse = z.infer<typeof StatusViewersResponseSchema>;

@@ -1,14 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight3, User } from "iconsax-react";
+import { ArrowRight3, Camera, User } from "iconsax-react";
 import { userService } from "@/services/userService";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
+import { useAvatarSrc } from "@/components/common/Avatar";
+import { DpViewerModal } from "@/components/common/DpViewerModal";
 import type { UserProfile } from "@/types/api";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { SettingsScaffold, Sheet, Spinner } from "./ui";
+
+const EDIT_PROFILE_EVENT = "indoo:open-profile-editor";
+let pendingEditProfile = false;
+
+export function requestEditProfile() {
+  pendingEditProfile = true;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(EDIT_PROFILE_EVENT));
+  }
+}
 
 const DEFAULT_ABOUT = "Talking across languages on IndooChat";
 
@@ -84,7 +96,7 @@ function EditFieldSheet({
   const field =
     "w-full rounded-[12px] border border-[var(--text-tertiary)] bg-transparent px-3 py-3 text-[17px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-2 focus:border-[var(--primary)]";
   return (
-    <Sheet open={open} onClose={onCancel} title={title}>
+    <Sheet open={open} onClose={onCancel} title={title} centered>
       <div className="flex items-center pb-2 pe-2 ps-4 pt-4">
         <button type="button" onClick={onCancel} className="indoo-pressable rounded-[20px] px-3 py-2 text-[15px] text-[var(--text-secondary)] hover:bg-[var(--chatlist-active)]">
           {t("common_cancel")}
@@ -127,7 +139,10 @@ export function ProfileEditScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [editing, setEditing] = useState<"name" | "about" | null>(null);
+  const [editing, setEditing] = useState<"name" | "about" | "all" | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [draftAbout, setDraftAbout] = useState("");
+  const [dpOpen, setDpOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(() => {
@@ -140,6 +155,33 @@ export function ProfileEditScreen() {
       .finally(() => setLoading(false));
   }, []);
   useEffect(load, [load]);
+
+  const photo = authUser?.avatarUrl || authUser?.avatarThumbnailUrl || profile?.avatarUrl;
+  const { shown: avatarShown, broken: avatarBroken, onImgError: onAvatarError } = useAvatarSrc(photo);
+  const phone = formatPhone(authUser?.phone || profile?.phone);
+  const about = displayAboutText(profile?.about);
+
+  const openFullEditor = useCallback(() => {
+    setDraftName(profile?.displayName ?? authUser?.displayName ?? "");
+    setDraftAbout(displayAboutText(profile?.about ?? authUser?.about));
+    setEditing("all");
+  }, [profile?.displayName, profile?.about, authUser?.displayName, authUser?.about]);
+
+  useEffect(() => {
+    if (pendingEditProfile && !loading) {
+      pendingEditProfile = false;
+      openFullEditor();
+    }
+  }, [loading, openFullEditor]);
+
+  useEffect(() => {
+    const onOpen = () => {
+      pendingEditProfile = false;
+      openFullEditor();
+    };
+    window.addEventListener(EDIT_PROFILE_EVENT, onOpen);
+    return () => window.removeEventListener(EDIT_PROFILE_EVENT, onOpen);
+  }, [openFullEditor]);
 
   const save = async (patch: { displayName?: string; about?: string }) => {
     if (!profile) return;
@@ -168,10 +210,6 @@ export function ProfileEditScreen() {
     }
   };
 
-  const photo = authUser?.avatarUrl || authUser?.avatarThumbnailUrl || profile?.avatarUrl;
-  const phone = formatPhone(authUser?.phone || profile?.phone);
-  const about = displayAboutText(profile?.about);
-
   return (
     <SettingsScaffold title={t("profile_profile")} titleClassName="text-[18px] font-semibold" bg="var(--bg-tertiary)">
       {loading ? (
@@ -188,10 +226,19 @@ export function ProfileEditScreen() {
       ) : (
         <div className="mx-auto w-full max-w-[720px]">
           <div className="flex flex-col items-center bg-[var(--bg-primary)] pb-6 pt-6">
-            <div className="relative h-28 w-28 overflow-hidden rounded-full bg-[var(--bg-secondary)]">
-              {photo && !photo.startsWith("/") ? (
+            <button
+              type="button"
+              disabled={saving}
+              aria-label={profile?.displayName || authUser?.displayName || t("profile_profile")}
+              onClick={() => {
+                if (photo && avatarShown && !avatarBroken) setDpOpen(true);
+                else fileRef.current?.click();
+              }}
+              className="indoo-pressable relative h-28 w-28 cursor-pointer overflow-hidden rounded-full bg-[var(--bg-secondary)] transition hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+            >
+              {photo && avatarShown && !avatarBroken ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={photo} alt="" className="h-full w-full object-cover" />
+                <img src={avatarShown} alt="" onError={onAvatarError} className="h-full w-full object-cover" />
               ) : (
                 <span className="flex h-full w-full items-center justify-center">
                   <User size={48} color="var(--text-tertiary)" />
@@ -202,7 +249,7 @@ export function ProfileEditScreen() {
                   <Spinner size={24} color="#FFFFFF" />
                 </span>
               )}
-            </div>
+            </button>
             <button
               type="button"
               disabled={saving}
@@ -272,6 +319,86 @@ export function ProfileEditScreen() {
           if (next === (profile?.about ?? "")) return;
           void save({ about: next });
         }}
+      />
+      <Sheet open={editing === "all"} onClose={() => setEditing(null)} title={t("profile_edit")} centered>
+        <div className="flex items-center pb-2 pe-2 ps-4 pt-4">
+          <button
+            type="button"
+            onClick={() => setEditing(null)}
+            className="indoo-pressable rounded-[20px] px-3 py-2 text-[15px] text-[var(--text-secondary)] hover:bg-[var(--chatlist-active)]"
+          >
+            {t("common_cancel")}
+          </button>
+          <p className="flex-1 text-center text-[17px] font-semibold text-[var(--text-primary)]">{t("profile_edit")}</p>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              const name = draftName.trim();
+              if (!name) {
+                showToast(t("profile_name_empty"));
+                return;
+              }
+              setEditing(null);
+              void save({ displayName: name, about: draftAbout.trim() });
+            }}
+            className="indoo-pressable rounded-[20px] px-3 py-2 text-[15px] font-semibold text-[var(--primary)] hover:bg-[var(--badge-primary-bg)] disabled:opacity-50"
+          >
+            {t("profile_save")}
+          </button>
+        </div>
+        <div className="space-y-4 px-4 pb-6 pt-2">
+          <div className="flex items-center gap-4">
+            <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-full bg-[var(--bg-secondary)]">
+              {photo && avatarShown && !avatarBroken ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={avatarShown} alt="" onError={onAvatarError} className="h-full w-full object-cover" />
+              ) : (
+                <span className="flex h-full w-full items-center justify-center">
+                  <User size={28} color="var(--text-tertiary)" />
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => fileRef.current?.click()}
+              className="indoo-pressable inline-flex items-center gap-2 rounded-[20px] border border-[var(--appbar-border)] px-3.5 py-2 text-[13px] font-semibold text-[var(--primary)] hover:bg-[var(--badge-primary-bg)]"
+            >
+              <Camera size={16} color="var(--primary)" />
+              {t("web_change_photo", undefined, "Change photo")}
+            </button>
+          </div>
+          <label className="block">
+            <span className="mb-1 block text-[12px] font-medium text-[var(--primary)]">{t("profile_name")}</span>
+            <input
+              autoFocus
+              maxLength={25}
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              placeholder={t("profile_add_name")}
+              className="w-full rounded-[12px] border border-[var(--text-tertiary)] bg-transparent px-3 py-2.5 text-[16px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-2 focus:border-[var(--primary)]"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[12px] font-medium text-[var(--primary)]">{t("profile_about")}</span>
+            <textarea
+              rows={3}
+              maxLength={139}
+              value={draftAbout}
+              onChange={(e) => setDraftAbout(e.target.value)}
+              placeholder={t("profile_about_hint")}
+              className="w-full resize-none rounded-[12px] border border-[var(--text-tertiary)] bg-transparent px-3 py-2.5 text-[15px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-2 focus:border-[var(--primary)]"
+            />
+          </label>
+        </div>
+      </Sheet>
+      <DpViewerModal
+        open={dpOpen}
+        onClose={() => setDpOpen(false)}
+        name={profile?.displayName?.trim() || authUser?.displayName || t("profile_profile")}
+        subtitle={phone || undefined}
+        src={photo}
       />
     </SettingsScaffold>
   );

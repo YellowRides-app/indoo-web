@@ -81,12 +81,12 @@ const WEB_FALLBACK_STRINGS: Record<string, string> = {
   translation_see_original: "See original",
   translation_show_original: "Show original",
   translation_show_translation: "Show translation",
-  translation_mode_private_desc: "Messages stay on the device. Nothing is translated automatically.",
-  translation_mode_smart_desc: "New messages are auto-translated as they arrive (server processing).",
+  translation_mode_private_desc: "Stays on your phone. Tap a message to translate it.",
+  translation_mode_smart_desc: "New messages are translated automatically.",
   translation_consent_title: "Translate this message online?",
-  translation_smart_cloud_disclaimer: "Smart mode sends incoming messages to the server for automatic translation.",
+  translation_smart_cloud_disclaimer: "In Smart Mode, messages are processed by IndooChat's servers and may be sent to a third party. They stay encrypted in transit.",
   invite_share_message:
-    "Chat effortlessly across every language with IndooChat — \"Every language. One conversation.\"",
+    "Let's chat on IndooChat! I write in my language, you read in yours, translated automatically. Download it free: {url}",
 };
 
 export const DEFAULT_EN_STRINGS: Record<string, string> = {
@@ -150,25 +150,9 @@ export const i18nService = {
     }
   },
 
-  async loadBundle(lang: string): Promise<Record<string, string>> {
+  async loadQuickBundle(lang: string): Promise<Record<string, string>> {
     this.applyDocumentDirection(lang);
-    // The phone's own translations (lib/l10n/app_<code>.arb) ship with the web app;
-    // the gateway's /i18n strings (remote overrides) go on top when it has any.
     const local = await loadLocalBundle(lang);
-    try {
-      const res = await fetch(`${GATEWAY_BASE_URL}/i18n?lang=${encodeURIComponent(lang)}`);
-      if (res.ok) {
-        const json = (await res.json()) as { version?: number; data?: Record<string, string> };
-        const merged = { ...DEFAULT_EN_STRINGS, ...local, ...(json.data ?? {}) };
-        if (typeof window !== "undefined") {
-          localStorage.setItem(`${I18N_STORAGE_KEY}:${lang}`, JSON.stringify(json.data ?? {}));
-        }
-        return merged;
-      }
-    } catch {
-      // ignore and fall back to cache/preload
-    }
-
     if (typeof window !== "undefined") {
       try {
         const cached = localStorage.getItem(`${I18N_STORAGE_KEY}:${lang}`);
@@ -180,6 +164,34 @@ export const i18nService = {
       }
     }
     return { ...DEFAULT_EN_STRINGS, ...local };
+  },
+
+  async fetchRemoteOverrides(lang: string): Promise<Record<string, string> | null> {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 3000) : null;
+    try {
+      const res = await fetch(`${GATEWAY_BASE_URL}/i18n?lang=${encodeURIComponent(lang)}`, {
+        signal: controller?.signal,
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as { version?: number; data?: Record<string, string> };
+      const data = json.data ?? {};
+      if (typeof window !== "undefined") {
+        localStorage.setItem(`${I18N_STORAGE_KEY}:${lang}`, JSON.stringify(data));
+      }
+      const local = await loadLocalBundle(lang);
+      return { ...DEFAULT_EN_STRINGS, ...local, ...data };
+    } catch {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  },
+
+  async loadBundle(lang: string): Promise<Record<string, string>> {
+    const quick = await this.loadQuickBundle(lang);
+    const remote = await this.fetchRemoteOverrides(lang);
+    return remote ?? quick;
   },
 
   async preloadAll(): Promise<Record<string, Record<string, string>>> {

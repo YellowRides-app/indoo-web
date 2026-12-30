@@ -40,7 +40,7 @@ export function CallAvatar({ name, src: raw, size }: { name: string; src?: strin
   const initial = name.trim() ? String.fromCodePoint(name.trim().codePointAt(0) ?? 63).toUpperCase() : "?";
   return (
     <span
-      className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--primary)] font-semibold text-[var(--on-primary)]"
+      className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--primary)] font-semibold text-white"
       style={{ width: size, height: size, fontSize: size * 0.4 }}
     >
       {initial}
@@ -124,11 +124,8 @@ export interface PillButtonSpec {
 
 /** The frosted control pill along the bottom (phone: CallControlPill). */
 export function CallControlPill({ buttons }: { buttons: PillButtonSpec[] }) {
-  // 50px circles, smaller only when the row would not fit: End must never leave the screen.
-  const units = buttons.reduce((sum, b) => sum + (b.danger ? 1.36 : 1), 0);
-  const size = `min(50px, calc((100vw - ${40 + 8 * (buttons.length - 1)}px) / ${units}))`;
   return (
-    <Glass radius={40} className="flex max-w-[calc(100vw-24px)] items-center gap-2 p-2">
+    <Glass radius={40} className="flex max-w-[calc(100vw-16px)] flex-wrap items-center justify-center gap-1.5 p-1.5 sm:gap-2 sm:p-2">
       {buttons.map((b, i) => {
         const disabled = !b.onTap;
         return (
@@ -143,15 +140,12 @@ export function CallControlPill({ buttons }: { buttons: PillButtonSpec[] }) {
               b.onTap?.();
             }}
             className={cn(
-              "flex shrink-0 items-center justify-center rounded-full transition-all duration-200 active:scale-90",
+              "flex h-[42px] sm:h-[50px] shrink-0 items-center justify-center rounded-full transition-all duration-200 active:scale-90",
+              b.danger ? "w-[56px] sm:w-[68px]" : "w-[42px] sm:w-[50px]",
               b.danger ? "text-white" : b.on ? "bg-white text-black" : "bg-white/[0.16] text-white",
               disabled && "opacity-100"
             )}
-            style={{
-              height: size,
-              width: b.danger ? `calc(${size} * 1.36)` : size,
-              ...(b.danger && { backgroundColor: CallColors.decline }),
-            }}
+            style={b.danger ? { backgroundColor: CallColors.decline } : undefined}
           >
             <span className={cn("flex", disabled && "opacity-40")}>{b.icon}</span>
           </button>

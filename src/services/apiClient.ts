@@ -6,6 +6,13 @@ import { generateUuid, getOrCreateDeviceId } from "@/lib/utils";
 export const GATEWAY_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8080";
 
+export function isDevLocalSession(): boolean {
+  return (
+    process.env.NODE_ENV !== "production" &&
+    useAuthStore.getState().accessToken === "dev-mahi-token"
+  );
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -20,13 +27,34 @@ export class ApiError extends Error {
 
 let refreshPromise: Promise<string | null> | null = null;
 
+function readStoredTokens(): { accessToken?: string | null; refreshToken?: string | null } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem("indoochat-auth-storage");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { state?: { accessToken?: string | null; refreshToken?: string | null } };
+    return parsed?.state ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function attemptTokenRefresh(): Promise<string | null> {
+  if (isDevLocalSession()) return null;
   const { refreshToken, setTokens, clearAuth } = useAuthStore.getState();
   if (!refreshToken) return null;
 
   if (refreshPromise) return refreshPromise;
 
-  refreshPromise = (async () => {
+  const runRefresh = async (): Promise<string | null> => {
+    // Re-check localStorage in case another tab or pre-reload request already rotated this single-use refresh token.
+    const latestBefore = readStoredTokens();
+    const activeRefreshToken = latestBefore?.refreshToken || refreshToken;
+    if (latestBefore?.refreshToken && latestBefore.refreshToken !== refreshToken && latestBefore.accessToken) {
+      setTokens(latestBefore.accessToken, latestBefore.refreshToken);
+      return latestBefore.accessToken;
+    }
+
     try {
       const res = await fetch(`${GATEWAY_BASE_URL}/auth/refresh`, {
         method: "POST",
@@ -35,10 +63,16 @@ export async function attemptTokenRefresh(): Promise<string | null> {
           "X-Request-Id": generateUuid(),
           "X-Device-Id": getOrCreateDeviceId(),
         },
-        body: JSON.stringify({ refreshToken }),
+        body: JSON.stringify({ refreshToken: activeRefreshToken }),
       });
 
       if (!res.ok) {
+        // Before logging out, verify another tab did not just rotate and persist newer tokens.
+        const latestAfter = readStoredTokens();
+        if (latestAfter?.refreshToken && latestAfter.refreshToken !== activeRefreshToken && latestAfter.accessToken) {
+          setTokens(latestAfter.accessToken, latestAfter.refreshToken);
+          return latestAfter.accessToken;
+        }
         // Only a rejected refresh token signs out; a gateway that is restarting (5xx) keeps the session.
         if (res.status === 400 || res.status === 401 || res.status === 403) clearAuth();
         return null;
@@ -55,6 +89,15 @@ export async function attemptTokenRefresh(): Promise<string | null> {
       return parsed.data.accessToken;
     } catch {
       return null;
+    }
+  };
+
+  refreshPromise = (async () => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.locks?.request) {
+        return await navigator.locks.request("indoochat-token-refresh", runRefresh);
+      }
+      return await runRefresh();
     } finally {
       refreshPromise = null;
     }
@@ -67,6 +110,7 @@ export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
   auth?: boolean;
   rawText?: boolean;
+  timeoutMs?: number;
 }
 
 export async function apiRequest<T = unknown>(
@@ -74,7 +118,7 @@ export async function apiRequest<T = unknown>(
   options: ApiRequestOptions = {},
   schema?: z.ZodType<T, z.ZodTypeDef, unknown>
 ): Promise<T> {
-  const { body, auth = true, rawText = false, headers: customHeaders, ...rest } = options;
+  const { body, auth = true, rawText = false, timeoutMs = 12000, headers: customHeaders, ...rest } = options;
   const url = path.startsWith("http") ? path : `${GATEWAY_BASE_URL}${path.startsWith("/") ? "" : "/"}${path}`;
 
   const headers = new Headers(customHeaders);
@@ -105,7 +149,7 @@ export async function apiRequest<T = unknown>(
   const fetchWithTimeout = async (targetHeaders: Headers): Promise<Response> => {
     const controller = new AbortController();
     const timer = !rest.signal
-      ? setTimeout(() => controller.abort(), 12000)
+      ? setTimeout(() => controller.abort(), timeoutMs)
       : undefined;
     try {
       return await fetch(url, {
@@ -143,8 +187,15 @@ export async function apiRequest<T = unknown>(
     let errCode = `HTTP_${response.status}`;
     try {
       const errJson = await response.json();
+      const nested =
+        errJson && typeof errJson === "object" && "error" in errJson && errJson.error && typeof errJson.error === "object"
+          ? (errJson.error as { detail?: string; title?: string; message?: string; code?: string })
+          : null;
       const problem = ProblemDetailsSchema.safeParse(errJson);
-      if (problem.success) {
+      if (nested?.detail || nested?.title || nested?.message) {
+        errMsg = nested.detail || nested.message || nested.title || errMsg;
+        errCode = nested.code || nested.title || errCode;
+      } else if (problem.success) {
         errMsg =
           problem.data.detail ||
           problem.data.message ||

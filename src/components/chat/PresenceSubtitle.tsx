@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiRequest } from "@/services/apiClient";
+import { apiRequest, isDevLocalSession } from "@/services/apiClient";
 import { useChatStore } from "@/store/useChatStore";
 import { useT } from "@/lib/i18n";
 import { mediaTimeLabel } from "@/components/chat/info/InfoUi";
@@ -31,7 +31,7 @@ export function PresenceSubtitle({ peerUserId }: { peerUserId?: string | null })
   const setUserPresence = useChatStore((s) => s.setUserPresence);
 
   useEffect(() => {
-    if (!peerUserId) return;
+    if (!peerUserId || isDevLocalSession()) return;
     let cancelled = false;
     apiRequest<{ isOnline?: boolean; lastSeen?: string | null }>(`/users/${peerUserId}/presence`, { method: "GET" })
       .then((p) => {

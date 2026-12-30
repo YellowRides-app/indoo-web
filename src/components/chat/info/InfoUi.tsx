@@ -350,7 +350,7 @@ export function SheetRow({
       style={{ color: color ?? "var(--text-primary)" }}
     >
       {icon && <span className="flex h-6 w-6 shrink-0 items-center justify-center">{icon}</span>}
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 break-words">
         <span className="block text-[15px]">{label}</span>
         {subtitle && <span className="mt-0.5 block text-[13px] text-[var(--text-secondary)]">{subtitle}</span>}
       </span>

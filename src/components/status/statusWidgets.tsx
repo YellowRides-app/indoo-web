@@ -111,10 +111,10 @@ export function BottomSheet({
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/50" />
+        <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/50" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed inset-x-0 bottom-0 z-[71] mx-auto max-h-[80dvh] w-full max-w-[560px] overflow-y-auto rounded-t-[28px] bg-[var(--bg-primary)] pb-[max(8px,env(safe-area-inset-bottom))] pt-2 text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none"
+          className="fixed inset-x-0 bottom-0 z-[91] mx-auto max-h-[80dvh] w-full max-w-[560px] overflow-y-auto rounded-t-[28px] bg-[var(--bg-primary)] pb-[max(8px,env(safe-area-inset-bottom))] pt-2 text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none"
         >
           <Dialog.Title className="sr-only">{title}</Dialog.Title>
           <div className="mx-auto mb-2 h-1 w-8 rounded-full bg-[var(--text-tertiary)]/40" />

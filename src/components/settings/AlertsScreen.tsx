@@ -3,14 +3,21 @@
 import { useEffect, useState } from "react";
 import { Mobile, Music, Notification as NotificationIcon, NotificationBing, StatusUp, VolumeHigh } from "iconsax-react";
 import { userService } from "@/services/userService";
+import { soundService } from "@/services/soundService";
+import type { DevNotificationPreferences } from "@/services/devLocalData";
 import { useChatStore } from "@/store/useChatStore";
-import type { NotificationPreferences } from "@/types/api";
 import { useT } from "@/lib/i18n";
 import { setCachedNotificationPrefs } from "./notifications";
 import { useDevicePrefs } from "./prefs";
 import { Column, SettingsHeader, SettingsScaffold, SettingsSection, SettingsToggle } from "./ui";
 
-const DEFAULTS: NotificationPreferences = { globalEnabled: true, messagePreview: true, sound: true, vibration: true };
+const DEFAULTS: DevNotificationPreferences = {
+  globalEnabled: true,
+  messagePreview: true,
+  sound: true,
+  vibration: true,
+  tone: "default",
+};
 
 /** AlertsPulseScreen (settings/alerts_pulse_screen.dart). */
 export function AlertsScreen() {
@@ -22,7 +29,7 @@ export function AlertsScreen() {
   const setDeliveryPulse = useChatStore((s) => s.setDeliveryPulse);
   const haptics = useDevicePrefs((s) => s.haptics);
   const setPrefs = useDevicePrefs((s) => s.set);
-  const [prefs, setNotif] = useState<NotificationPreferences>(DEFAULTS);
+  const [prefs, setNotif] = useState<DevNotificationPreferences>(DEFAULTS);
 
   useEffect(() => {
     userService
@@ -34,13 +41,13 @@ export function AlertsScreen() {
       .catch(() => undefined);
   }, []);
 
-  const save = async (patch: Partial<NotificationPreferences>) => {
+  const save = async (patch: Partial<DevNotificationPreferences>) => {
     const prev = prefs;
     const next = { ...prefs, ...patch };
     setNotif(next);
     try {
       const saved = await userService.updateNotificationPreferences(next);
-      setNotif(saved);
+      setNotif({ ...next, ...saved });
       setCachedNotificationPrefs(saved);
     } catch {
       setNotif(prev);
@@ -77,7 +84,10 @@ export function AlertsScreen() {
               title={t("alerts_notification_tone")}
               subtitle={t("alerts_notification_tone_default")}
               value={prefs.sound}
-              onChange={(v) => void save({ sound: v })}
+              onChange={(v) => {
+                void save({ sound: v, tone: v ? "default" : "silent" });
+                if (v) soundService.play("notification");
+              }}
             />
             <SettingsToggle
               icon={VolumeHigh}

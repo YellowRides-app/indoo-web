@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Copy, RefreshCw } from "lucide-react";
 import { indooDb } from "@/db/indooDb";
-import { apiRequest } from "@/services/apiClient";
+import { apiRequest, isDevLocalSession } from "@/services/apiClient";
 import { chatService } from "@/services/chatService";
 import { communityService, announcementOf, type Community } from "@/services/communityService";
 import { useT } from "@/lib/i18n";
@@ -17,6 +17,10 @@ const INVITE_BASE = "https://indoochat.com";
 type GroupRaw = Record<string, unknown>;
 
 export async function fetchGroupRaw(groupId: string): Promise<GroupRaw> {
+  if (isDevLocalSession()) {
+    const details = await chatService.getGroupDetails(groupId);
+    return details ? (details as unknown as GroupRaw) : {};
+  }
   const res = await apiRequest<unknown>(`/groups/${encodeURIComponent(groupId)}`, { method: "GET" });
   return res && typeof res === "object" ? (res as GroupRaw) : {};
 }

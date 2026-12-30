@@ -29,6 +29,7 @@ import { chatService } from "@/services/chatService";
 import { userService } from "@/services/userService";
 import { startOneToOneCall } from "@/components/calls/callApi";
 import { ConfirmDialog } from "@/components/common/Dialogs";
+import { DpViewerModal } from "@/components/common/DpViewerModal";
 import { ReportModal, type ReportTarget } from "@/components/chat/ReportModal";
 import type { UserProfile } from "@/types/api";
 import { useT } from "@/lib/i18n";
@@ -186,9 +187,9 @@ export function ContactProfile({
       <div className="flex w-full flex-col items-center pb-6 pt-4 text-center">
         <button
           type="button"
-          onClick={() => displayImage?.startsWith("http") && setPreview(true)}
+          onClick={() => displayImage && setPreview(true)}
           aria-label={t("web_a11y_open_photo", undefined, "Open photo")}
-          className="flex h-[108px] w-[108px] items-center justify-center overflow-hidden rounded-full bg-[var(--bg-secondary)]"
+          className="indoo-pressable flex h-[108px] w-[108px] cursor-pointer items-center justify-center overflow-hidden rounded-full bg-[var(--bg-secondary)]"
         >
           {displayImage ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -305,8 +306,8 @@ export function ContactProfile({
         />
       </div>
       <DisappearingSheet chat={chat} open={extraSheet === "disappear"} onClose={() => setExtraSheet(null)} />
-      <ChatLockDialog chat={chat} open={extraSheet === "lock"} onClose={() => setExtraSheet(null)} />
       <SafetyNumberDialog open={extraSheet === "safety"} onClose={() => setExtraSheet(null)} userId={userId} userName={name} />
+      <ChatLockDialog chat={chat} open={extraSheet === "lock"} onClose={() => setExtraSheet(null)} />
 
       {/* Danger zone */}
       <div className="space-y-3 px-4 pb-16">
@@ -353,20 +354,13 @@ export function ContactProfile({
           userService.getBlockStatus(userId).then(setIsBlocked).catch(() => undefined);
         }}
       />
-      {preview && displayImage && (
-        <div className="fixed inset-0 z-[65] flex flex-col bg-black" onClick={() => setPreview(false)}>
-          <div className="flex h-14 items-center gap-2 px-2 text-white">
-            <button type="button" aria-label="Close" className="rounded-full p-3 hover:bg-white/10">
-              <X className="h-6 w-6" />
-            </button>
-            <span className="text-[17px] font-semibold">{displayName}</span>
-          </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={displayImage} alt="" className="max-h-full max-w-full object-contain" />
-          </div>
-        </div>
-      )}
+      <DpViewerModal
+        open={preview}
+        onClose={() => setPreview(false)}
+        name={displayName}
+        subtitle={displayPhone ? formatPhoneForDisplay(displayPhone) : undefined}
+        src={displayImage}
+      />
     </InfoScreen>
   );
 }

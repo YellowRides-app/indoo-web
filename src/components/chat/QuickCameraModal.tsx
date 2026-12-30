@@ -270,36 +270,36 @@ export function QuickCameraModal({ open, onOpenChange }: QuickCameraModalProps) 
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs" />
 
+        <input
+          ref={photoFallbackInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleFallbackFile(file, "image");
+            e.target.value = "";
+          }}
+        />
+        <input
+          ref={videoFallbackInputRef}
+          type="file"
+          accept="video/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleFallbackFile(file, "video");
+            e.target.value = "";
+          }}
+        />
+
         {step === "choose" ? (
           /* Exact bottom-sheet style chooser from APK screenshot ("Take photo" / "Record video") */
           <Dialog.Content className="fixed bottom-0 left-1/2 z-50 w-full max-w-[460px] -translate-x-1/2 rounded-t-[24px] sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] p-4 pb-6 text-[var(--text-primary)] shadow-[var(--shadow-modal)] outline-none">
             <Dialog.Title className="sr-only">{t("web_camera_options", undefined, "Camera options")}</Dialog.Title>
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--text-tertiary)]/50 sm:hidden" />
-
-            <input
-              ref={photoFallbackInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handleFallbackFile(file, "image");
-                e.target.value = "";
-              }}
-            />
-            <input
-              ref={videoFallbackInputRef}
-              type="file"
-              accept="video/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handleFallbackFile(file, "video");
-                e.target.value = "";
-              }}
-            />
 
             <div className="space-y-1">
               <button

@@ -36,6 +36,7 @@ import {
   personFor,
   refreshLiveGroupCall,
   setGroupCallMinimized,
+  setGroupCallQuality,
   startGroupCall,
   switchGroupCamera,
   toggleGroupCamera,
@@ -186,13 +187,18 @@ export function GroupCallScreen() {
   const connectedAt = useGroupCallStore((s) => s.connectedAt);
   useGroupCallStore((s) => s.revision); // re-render on media changes
   const selfUser = useAuthStore((s) => s.user);
+  const isAuthHydrated = useAuthStore((s) => s.isHydrated);
   const oneToOneActive = useChatStore((s) => Boolean(s.activeCall));
   const viewport = useViewport();
   const [addOpen, setAddOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
   const [quality, setQuality] = useState<"auto" | "hd" | "fullHd">("auto");
+  const [selfFocused, setSelfFocused] = useState(false);
 
-  useEffect(() => ensureGroupCallListener(), []);
+  useEffect(() => {
+    if (!isAuthHydrated) return;
+    ensureGroupCallListener();
+  }, [isAuthHydrated]);
 
   const connected = phase === "connected";
   const live = phase === "connecting" || phase === "connected";
@@ -233,7 +239,10 @@ export function GroupCallScreen() {
   useEffect(() => {
     if (!live || minimized || addOpen || qualityOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setGroupCallMinimized(true);
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+        setGroupCallMinimized(true);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -248,7 +257,7 @@ export function GroupCallScreen() {
   const subtitle = connected ? elapsed : t("calls_status_connecting");
 
   const act = (f: () => void | Promise<void>) =>
-    connected
+    live
       ? () => {
           chrome.poke();
           void f();
@@ -258,10 +267,14 @@ export function GroupCallScreen() {
   const applyQuality = async (q: "auto" | "hd" | "fullHd") => {
     setQuality(q);
     setQualityOpen(false);
-    const track = getLocalStream()?.getVideoTracks()[0];
-    await track
-      ?.applyConstraints(q === "fullHd" ? { width: 1920, height: 1080 } : { width: 1280, height: 720 })
-      .catch(() => undefined);
+    await setGroupCallQuality(q);
+    const qLabel =
+      q === "fullHd"
+        ? t("calls_quality_full_hd")
+        : q === "hd"
+          ? t("calls_quality_hd")
+          : t("calls_quality_auto");
+    useChatStore.getState().showToast(`${t("calls_quality_title")}: ${qLabel}`);
   };
 
   const buttons: PillButtonSpec[] = [
@@ -283,8 +296,8 @@ export function GroupCallScreen() {
       on: !micOn,
       onTap: act(toggleGroupMic),
     },
-    ...(video
-      ? [{ icon: <Setting4 size={22} color="currentColor" />, label: t("calls_control_quality"), onTap: act(() => setQualityOpen(true)) }]
+    ...(video || cameraOn
+      ? [{ icon: <Setting4 size={22} color="currentColor" />, label: t("calls_control_quality"), on: quality !== "auto", onTap: act(() => setQualityOpen(true)) }]
       : []),
     ...(cameraOn
       ? [{ icon: <Refresh size={22} color="currentColor" />, label: t("calls_control_flip"), onTap: act(switchGroupCamera) }]
@@ -304,8 +317,8 @@ export function GroupCallScreen() {
     : { left: gap, top: 56, width: viewport.w - 2 * gap, height: viewport.h - 56 - 96 - stripH };
   const rects = gridRects(grid.length, area, gap);
   const radius = fullBleed ? 0 : 22;
-  const previewW = Math.min(112, viewport.w * 0.3);
-  const previewH = previewW * 1.45;
+  const previewW = Math.max(76, Math.min(112, viewport.w * 0.28));
+  const previewH = Math.min(previewW * 1.45, Math.max(88, viewport.h * 0.34));
   const peopleCount = remotes.length + 1;
 
   const screen = (
@@ -317,14 +330,14 @@ export function GroupCallScreen() {
         <button
           type="button"
           onClick={() => setGroupCallMinimized(false)}
-          className="fixed inset-x-0 top-0 z-[80] flex items-center gap-2 px-4 py-2 text-left text-white"
+          className="fixed inset-x-0 top-0 z-[85] flex items-center gap-2 px-4 py-2 text-left text-white"
           style={{ backgroundColor: CallColors.ongoingBar }}
         >
-          {video || cameraOn ? <Video size={20} color="#fff" /> : <Call size={20} color="#fff" />}
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
+          {video || cameraOn ? <Video size={20} color="#fff" className="pointer-events-none" /> : <Call size={20} color="#fff" className="pointer-events-none" />}
+          <span className="pointer-events-none min-w-0 flex-1 truncate text-[13px] font-semibold">
             {call.groupName} · {t("calls_ongoing_bar")}
           </span>
-          <span className="text-[15px] tabular-nums">{subtitle}</span>
+          <span className="pointer-events-none text-[15px] tabular-nums">{subtitle}</span>
         </button>
       )}
 
@@ -361,7 +374,7 @@ export function GroupCallScreen() {
         ) : (
           <>
             <div className="absolute inset-0" onClick={chrome.toggle}>
-              {alone ? (
+              {alone || selfFocused ? (
                 <StageTile member={self} radius={0} showLabel={false} />
               ) : (
                 grid.map((m, i) => (
@@ -374,7 +387,7 @@ export function GroupCallScreen() {
                   </div>
                 ))
               )}
-              {strip.length > 0 && (
+              {strip.length > 0 && !selfFocused && (
                 <div className="absolute inset-x-0 flex gap-1.5 overflow-x-auto px-1.5" style={{ bottom: 96, height: stripH - 8 }}>
                   {strip.map((m) => (
                     <div key={`strip-${m.id}`} className="h-full shrink-0" style={{ aspectRatio: "0.8" }}>
@@ -384,12 +397,19 @@ export function GroupCallScreen() {
                 </div>
               )}
               {!alone && (
-                <div
-                  className="absolute overflow-hidden rounded-[20px] shadow-[0_6px_16px_rgba(0,0,0,0.3)] transition-all duration-[420ms]"
+                <button
+                  type="button"
+                  aria-label={selfFocused ? `Switch back to ${remotes[0]?.name || "group"}` : "Expand your camera view"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    chrome.poke();
+                    setSelfFocused((v) => !v);
+                  }}
+                  className="absolute overflow-hidden rounded-[20px] border border-white/20 shadow-[0_6px_16px_rgba(0,0,0,0.3)] transition-all duration-[420ms]"
                   style={{ right: 12, top: chrome.visible ? 56 : 12, width: previewW, height: previewH }}
                 >
-                  <StageTile member={self} radius={20} showLabel={false} compact />
-                </div>
+                  <StageTile member={selfFocused ? remotes[0] : self} radius={20} showLabel={false} compact />
+                </button>
               )}
               {phase === "connecting" && alone && (
                 <div className="absolute inset-0 flex items-center justify-center">
@@ -406,8 +426,8 @@ export function GroupCallScreen() {
                   chrome.visible ? "translate-y-0 opacity-100" : "-translate-y-6 opacity-0"
                 )}
               >
-                <div className={cn("flex h-10 items-center", chrome.visible && "pointer-events-auto")}>
-                  <div className="flex w-16 justify-start">
+                <div className={cn("flex h-10 items-center gap-2", chrome.visible && "pointer-events-auto")}>
+                  <div className="flex w-11 sm:w-16 shrink-0 justify-start">
                     <button type="button" title={t("calls_control_minimize")} onClick={() => setGroupCallMinimized(true)}>
                       <Glass className="flex h-10 w-10 items-center justify-center">
                         <ChevronDown className="h-5 w-5" />
@@ -430,7 +450,7 @@ export function GroupCallScreen() {
                       </span>
                     </Glass>
                   </div>
-                  <div className="flex w-16 justify-end">
+                  <div className="flex w-11 sm:w-16 shrink-0 justify-end">
                     {connected && (
                       <button
                         type="button"

@@ -5,6 +5,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
 import { markCallHandedOff } from "@/store/useGroupCallStore";
 import { chatService } from "@/services/chatService";
+import { reactionSync } from "@/services/reactionSync";
 import { setUserReaction } from "@/lib/reactions";
 import { applySignalToLocal, normalizeWsMessage, signalExtraOf } from "@/services/messageCodec";
 import { signalService } from "@/services/signal/signalService";
@@ -146,6 +147,7 @@ class IndooWebSocketClient {
         this.reconnectAttempts = 0;
         useChatStore.getState().setWsStatus("connected");
         this.startHeartbeat();
+        reactionSync.onConnected((p) => this.send(p));
 
         // Subscribe to online presence for known contacts
         const contacts = await indooDb.contacts.toArray();
@@ -175,6 +177,7 @@ class IndooWebSocketClient {
       socket.onclose = (ev) => {
         this.stopHeartbeat();
         this.ws = null;
+        reactionSync.onDisconnected();
         if (ev.code === 4001) {
           useChatStore.getState().setSessionReplacedNotice("Session replaced on another device.");
           useAuthStore.getState().clearAuth();
@@ -365,6 +368,7 @@ class IndooWebSocketClient {
             this.sendReadAck(localMsg.conversationId, localMsg.bucket, [localMsg.id]);
           }
         }
+        await reactionSync.onMessagesStored().catch(() => undefined);
       }
       return;
     }
@@ -433,39 +437,27 @@ class IndooWebSocketClient {
       return;
     }
 
-    // Phone protocol (chat_controller.dart): a toggle relayed by the gateway.
-    // messageId is the sender's client id; in 1:1 chats conversationId is the
-    // reacting user's id (the server rewrites it to the recipient's view).
-    if (type === "MESSAGE_REACTION" || type === "message_reaction") {
-      // The gateway sends payload as a JSON string; a peer frame may send an object.
+    // Reliable reaction sync frames (REACTION_STORED / REACTION_SYNC_DONE / REACTION_ACK / MESSAGE_REACTION).
+    if (
+      type === "MESSAGE_REACTION" ||
+      type === "message_reaction" ||
+      type === "REACTION_STORED" ||
+      type === "REACTION_SYNC_DONE" ||
+      (type === "ERROR" && parsed.code === "UNKNOWN_TYPE")
+    ) {
       const rawP = parsed.payload;
       let p: Record<string, unknown> = parsed;
       if (typeof rawP === "string") {
         try {
           p = JSON.parse(rawP) as Record<string, unknown>;
         } catch {
-          return;
+          p = parsed;
         }
       } else if (rawP && typeof rawP === "object") {
         p = rawP as Record<string, unknown>;
       }
-      const mid = typeof p.messageId === "string" ? p.messageId : "";
-      const emoji = typeof p.emoji === "string" ? p.emoji : "";
-      const uid = typeof p.userId === "string" ? p.userId : "";
-      if (!mid || !emoji || !uid || emoji.startsWith("poll:")) return;
-      const msg =
-        (await indooDb.messages.get(mid)) ??
-        (await indooDb.messages.where("clientMessageId").equals(mid).first());
-      if (!msg) return;
-      const had = (msg.reactions?.[emoji] ?? []).includes(uid);
-      const next: Record<string, string[]> = {};
-      for (const [e, users] of Object.entries(msg.reactions ?? {})) {
-        const kept = users.filter((u) => u !== uid);
-        if (kept.length > 0) next[e] = kept;
-      }
-      if (!had) next[emoji] = [...(next[emoji] ?? []), uid];
-      await indooDb.messages.update(msg.id, { reactions: next });
-      return;
+      const handled = await reactionSync.onFrame(type, parsed, p);
+      if (handled) return;
     }
 
     if (type === "message.reaction.added") {

@@ -54,9 +54,14 @@ const MIME_BY_EXT: Record<string, string> = {
   gif: "image/gif",
   webp: "image/webp",
   heic: "image/heic",
+  avif: "image/avif",
   mp4: "video/mp4",
+  m4v: "video/mp4",
   mov: "video/quicktime",
   webm: "video/webm",
+  mkv: "video/x-matroska",
+  avi: "video/x-msvideo",
+  "3gp": "video/3gpp",
   m4a: "audio/mp4",
   aac: "audio/aac",
   mp3: "audio/mpeg",
@@ -121,19 +126,27 @@ export async function uploadEncryptedMedia(
   filename: string
 ): Promise<{ mediaId: string; url: string; e2ee: E2eeMediaInfo }> {
   const { sealed, key } = await encryptMediaBytes(await file.arrayBuffer());
-  const send = () =>
-    fetch(`${GATEWAY_BASE_URL}/media/upload-encrypted`, {
+  const send = () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 120_000);
+    return fetch(`${GATEWAY_BASE_URL}/media/upload-encrypted`, {
       method: "POST",
+      signal: ctrl.signal,
       headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
       body: sealed,
-    });
+    }).finally(() => clearTimeout(timer));
+  };
   let res = await send();
   if (res.status === 401) {
     // One refresh and retry, like the phone's session interceptor.
     await attemptTokenRefresh().catch(() => null);
     res = await send();
   }
-  if (!res.ok) throw new Error(`Encrypted upload failed (${res.status})`);
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => null) as { detail?: string; message?: string; error?: string } | null;
+    const msg = errBody?.detail || errBody?.message || errBody?.error;
+    throw new Error(msg ? `Encrypted upload failed (${res.status}): ${msg}` : `Encrypted upload failed (${res.status})`);
+  }
   const body = (await res.json().catch(() => ({}))) as { data?: { mediaId?: string }; mediaId?: string };
   const mediaId = body.data?.mediaId ?? body.mediaId;
   if (!mediaId) throw new Error("Media upload returned no mediaId");
@@ -173,6 +186,7 @@ export async function downloadSealedMedia(url: string): Promise<Uint8Array<Array
   return new Uint8Array(await res.arrayBuffer());
 }
 
+const E2EE_RAW_CACHE_NAME = "indoochat-e2ee-raw-v1";
 const decrypted = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();
 
@@ -182,9 +196,31 @@ async function loadDecrypted(url: string, keyB64: string, mime: string): Promise
   let p = inFlight.get(url);
   if (!p) {
     p = (async () => {
-      const res = await fetch(onOwnServer(url), { headers: authHeaders() });
-      if (!res.ok) throw new Error(String(res.status));
-      const plain = await decryptMediaBytes(new Uint8Array(await res.arrayBuffer()), keyB64);
+      const targetUrl = onOwnServer(url);
+      let sealedBytes: ArrayBuffer | null = null;
+      try {
+        if (typeof caches !== "undefined") {
+          const cache = await caches.open(E2EE_RAW_CACHE_NAME);
+          const hit = await cache.match(targetUrl);
+          if (hit && hit.ok) sealedBytes = await hit.arrayBuffer();
+        }
+      } catch {
+        // Cache Storage unavailable: fall through to network.
+      }
+      if (!sealedBytes) {
+        const res = await fetch(targetUrl, { headers: authHeaders() });
+        if (!res.ok) throw new Error(String(res.status));
+        try {
+          if (typeof caches !== "undefined") {
+            const cache = await caches.open(E2EE_RAW_CACHE_NAME);
+            await cache.put(targetUrl, res.clone());
+          }
+        } catch {
+          // Ignore quota errors.
+        }
+        sealedBytes = await res.arrayBuffer();
+      }
+      const plain = await decryptMediaBytes(new Uint8Array(sealedBytes), keyB64);
       const obj = URL.createObjectURL(new Blob([plain], { type: mime }));
       decrypted.set(url, obj);
       return obj;
@@ -211,7 +247,7 @@ export function useE2eeMediaSrc(
     failed: false,
   }));
   useEffect(() => {
-    if (!url || !key) {
+    if (!url || !key || url.startsWith("blob:") || url.startsWith("data:")) {
       setState({ for: url, src: url, failed: false });
       return;
     }
@@ -244,9 +280,10 @@ export async function uploadChatMedia(
   opts: { chatKind?: string; chatId?: string; hd?: boolean; compress?: boolean }
 ): Promise<{ mediaId: string; url: string; e2ee?: E2eeMediaInfo; mimeType: string; fileSize: number }> {
   const { mediaService, compressImage, getMaxSizeForMime } = await import("@/services/mediaService");
+  const { isDevLocalSession } = await import("@/services/apiClient");
   const { signalService } = await import("@/services/signal/signalService");
   const direct = opts.chatKind !== "group" && opts.chatKind !== "channel";
-  if (!direct || !signalService.isActive()) {
+  if (isDevLocalSession() || !direct || !signalService.isActive()) {
     const up = await mediaService.uploadFile(file, filename, mimeType, opts.chatId, undefined, {
       hd: opts.hd,
       compress: opts.compress,

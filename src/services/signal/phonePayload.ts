@@ -114,8 +114,9 @@ export function webMetaToPhonePayload(
 
   if (meta.statusReply) phoneMeta.statusReply = meta.statusReply;
   if (meta.forwarded) phoneMeta.forwarded = true;
+  if (meta.viewOnce && mediaUrl) phoneMeta.viewOnce = true;
   if (meta.e2ee?.k && mediaUrl) {
-    phoneMeta.e2ee = { v: 1, k: meta.e2ee.k, ext: meta.e2ee.ext ?? "", ...(meta.e2ee.tk ? { tk: meta.e2ee.tk } : {}), ...(meta.e2ee.p ? { p: meta.e2ee.p } : {}) };
+    phoneMeta.e2ee = { v: 1, k: meta.e2ee.k, ext: meta.e2ee.ext ?? "", ...(meta.e2ee.tk ? { tk: meta.e2ee.tk } : {}), ...(meta.e2ee.p && !meta.viewOnce ? { p: meta.e2ee.p } : {}) };
   }
 
   const d: Record<string, unknown> = { text, lang: opts.lang || "en", mt };

@@ -11,7 +11,7 @@ import { useThemeStore } from "@/store/useThemeStore";
  * `chatWallpaperStyle()` renders it like ChatWallpaperBackground.
  */
 
-export type WallpaperType = "none" | "solid" | "gradient" | "pattern" | "custom";
+export type WallpaperType = "none" | "solid" | "gradient" | "pattern" | "scene" | "custom";
 
 export interface ChatTheme {
   type: WallpaperType;
@@ -65,9 +65,21 @@ const GRADIENTS: Array<[string, string[]]> = [
 
 type Wallpaper = Pick<ChatTheme, "type" | "value" | "gradientColors">;
 
+export const ANIMATED_WALLPAPER_PRESETS: Array<{ name: string; wallpaper: Wallpaper }> = [
+  { name: "Sea Waves", wallpaper: { type: "scene", value: "tide", gradientColors: [] } },
+  { name: "Rain", wallpaper: { type: "scene", value: "rain", gradientColors: [] } },
+  { name: "Night Sky", wallpaper: { type: "scene", value: "night", gradientColors: [] } },
+  { name: "Lanterns", wallpaper: { type: "scene", value: "lanterns", gradientColors: [] } },
+  { name: "Kites", wallpaper: { type: "scene", value: "kites", gradientColors: [] } },
+  { name: "Silk", wallpaper: { type: "scene", value: "silk", gradientColors: [] } },
+];
+
 export const WALLPAPER_PRESETS: Array<{ name: string; wallpaper: Wallpaper }> = [
   { name: "Default", wallpaper: { type: "pattern", value: "default", gradientColors: [] } },
   { name: "Minimal", wallpaper: { type: "none", value: "none", gradientColors: [] } },
+  { name: "Hills", wallpaper: { type: "scene", value: "hills", gradientColors: [] } },
+  { name: "Jaali", wallpaper: { type: "scene", value: "jaali", gradientColors: [] } },
+  { name: "Block Print", wallpaper: { type: "scene", value: "blockPrint", gradientColors: [] } },
   ...SOLIDS.map(([name, value]) => ({ name, wallpaper: { type: "solid" as const, value, gradientColors: [] } })),
   ...GRADIENTS.map(([name, colors]) => ({ name, wallpaper: { type: "gradient" as const, value: name, gradientColors: colors } })),
   ...["dots", "grid", "waves"].flatMap((pattern) =>
@@ -78,7 +90,7 @@ export const WALLPAPER_PRESETS: Array<{ name: string; wallpaper: Wallpaper }> = 
   ),
 ];
 
-export const BUBBLE_COLORS: Array<string | null> = [null, "0xFF2563EB", "0xFF059669", "0xFFD97706", "0xFF7C3AED", "0xFFE11D48"];
+export const BUBBLE_COLORS: Array<string | null> = [null, "0xFF0B6E69", "0xFF073B4C", "0xFFF4A62A", "0xFF7C3AED", "0xFFE11D48"];
 
 /** "FFF3F5F8" / "0xFF2563EB" / "#2563EB" -> "#F3F5F8". */
 export function argbToCss(hex: string | null | undefined, fallback = "#EFF3F8"): string {
@@ -143,6 +155,8 @@ export function chatWallpaperStyle(w: Wallpaper): CSSProperties | undefined {
         ...patternImage(kind, dark ? "#93B4DD" : "#526C90", dark ? 0.14 : 0.1, kind === "waves" ? 28 : 22, kind === "waves" ? 5 : 2),
       };
     }
+    case "scene":
+      return undefined;
     case "custom":
       return w.value
         ? { backgroundImage: `url("${w.value}")`, backgroundSize: "cover", backgroundPosition: "center" }

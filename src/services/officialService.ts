@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { apiRequest } from "@/services/apiClient";
+import { apiRequest, isDevLocalSession } from "@/services/apiClient";
+import { DEV_OFFICIAL_MESSAGES } from "@/services/devLocalData";
 
 /** The official IndooChat account (phone: features/official/official_feed.dart). */
 export const OFFICIAL_ACCOUNT_ID = "00000000-0000-0000-0000-0000000000a1";
@@ -49,27 +50,49 @@ export function officialUnread(state: OfficialFeedState): number {
   return lastReadAt == null ? messages.length : messages.filter((m) => m.createdAt > lastReadAt).length;
 }
 
+let officialInFlight: Promise<void> | null = null;
+let lastOfficialRefreshAt = 0;
+
 export const officialService = {
   /** Read-only broadcast feed: GET /official/messages (not end-to-end encrypted). */
   async refresh(): Promise<void> {
-    try {
-      const data = await apiRequest<{ messages?: Record<string, unknown>[]; about?: string }>(
-        "/official/messages?limit=100",
-        { method: "GET" }
-      );
-      const messages = (data?.messages ?? [])
-        .map(parseMessage)
-        .sort((a, b) => a.createdAt - b.createdAt);
+    if (isDevLocalSession()) {
       useOfficialFeed.setState({
-        messages,
-        about: data?.about ?? "",
+        messages: DEV_OFFICIAL_MESSAGES,
+        about: "Official announcements and product updates from IndooChat.",
         lastReadAt: readLastRead(),
         loaded: true,
       });
-    } catch {
-      // Offline or signed out: keep what we have.
-      useOfficialFeed.setState({ loaded: true });
+      return;
     }
+    if (officialInFlight) return officialInFlight;
+    if (Date.now() - lastOfficialRefreshAt < 30_000 && useOfficialFeed.getState().loaded) return;
+
+    officialInFlight = (async () => {
+      try {
+        const data = await apiRequest<{ messages?: Record<string, unknown>[]; about?: string }>(
+          "/official/messages?limit=100",
+          { method: "GET" }
+        );
+        const messages = (data?.messages ?? [])
+          .map(parseMessage)
+          .sort((a, b) => a.createdAt - b.createdAt);
+        lastOfficialRefreshAt = Date.now();
+        useOfficialFeed.setState({
+          messages,
+          about: data?.about ?? "",
+          lastReadAt: readLastRead(),
+          loaded: true,
+        });
+      } catch {
+        // Offline or signed out: keep what we have.
+        useOfficialFeed.setState({ loaded: true });
+      }
+    })().finally(() => {
+      officialInFlight = null;
+    });
+
+    return officialInFlight;
   },
 
   /** A live OFFICIAL_MESSAGE socket frame. */

@@ -12,7 +12,9 @@ import { useThemeStore } from "@/store/useThemeStore";
 import { indooDb } from "@/db/indooDb";
 import { wsClient } from "@/services/wsClient";
 import { authService, ensureCacheOwner } from "@/services/authService";
+import { isDevLocalSession } from "@/services/apiClient";
 import { chatService } from "@/services/chatService";
+import { userService } from "@/services/userService";
 import { signalService } from "@/services/signal/signalService";
 import { TermsDialog } from "@/components/safety/TermsDialog";
 import { NotificationPrompt } from "@/components/settings/NotificationPrompt";
@@ -81,9 +83,13 @@ export function AppProviders({ children }: { children: ReactNode }) {
       } catch {}
       const mine = subOf(useAuthStore.getState().accessToken);
       const theirs = subOf(next.accessToken);
-      if (mine !== theirs) {
-        // Another tab switched account or signed out: show the same here.
+      if (mine && theirs && mine !== theirs) {
+        // Another tab switched account: show the same here.
         window.location.reload();
+        return;
+      }
+      if (mine && !next.accessToken) {
+        useAuthStore.getState().clearAuth();
         return;
       }
       // Same account, new tokens (a refresh in the other tab): pick them up so
@@ -101,12 +107,18 @@ export function AppProviders({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  // Register Workbox Service Worker
+  // Register Workbox Service Worker (production only; in dev, unregister any stale SW so HMR/bundles stay fresh)
   useEffect(() => {
-    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-      const wb = new Workbox("/sw.js");
-      wb.register().catch((err) => console.debug("SW registration skipped:", err));
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    if (process.env.NODE_ENV !== "production") {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => undefined);
+      return;
     }
+    const wb = new Workbox("/sw.js");
+    wb.register().catch((err) => console.debug("SW registration skipped:", err));
   }, []);
 
   // Hydrate current user, connect WebSocket, sync Dexie chats & upload E2EE keys
@@ -120,15 +132,21 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
     let cancelled = false;
     (async () => {
+      if (isDevLocalSession()) {
+        await Promise.all([
+          chatService.ensureDefaultStickers(),
+          userService.getMe().catch(() => undefined),
+        ]);
+        return;
+      }
       if (!userId) {
         await authService.hydrateCurrentUser();
       }
       if (cancelled) return;
       wsClient.connect();
-      await chatService.ensureDefaultStickers();
       const ownerId = useAuthStore.getState().user?.userId;
       if (ownerId) await ensureCacheOwner(ownerId);
-      await chatService.syncChats();
+      await Promise.all([chatService.ensureDefaultStickers(), chatService.syncChats()]);
       const uid = useAuthStore.getState().user?.userId;
       if (uid) {
         // A linked web uses Signal only (its own device keys). The old WebCrypto
@@ -142,14 +160,23 @@ export function AppProviders({ children }: { children: ReactNode }) {
     })();
 
     const handleOnline = () => {
+      if (isDevLocalSession()) return;
       wsClient.connect();
       chatService.flushOutbox().catch(() => undefined);
     };
+    const handleFocusSync = () => {
+      if (!isDevLocalSession() || document.visibilityState === "hidden") return;
+      void userService.getMe().catch(() => undefined);
+    };
     window.addEventListener("online", handleOnline);
+    window.addEventListener("focus", handleFocusSync);
+    document.addEventListener("visibilitychange", handleFocusSync);
 
     return () => {
       cancelled = true;
       window.removeEventListener("online", handleOnline);
+      window.removeEventListener("focus", handleFocusSync);
+      document.removeEventListener("visibilitychange", handleFocusSync);
     };
   }, [accessToken, userId, isHydrated]);
 

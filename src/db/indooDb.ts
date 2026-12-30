@@ -46,6 +46,7 @@ export type MessageContentType =
   | "view_once"
   | "system"
   | "undecryptable"
+  | "unsupported"
   | "status_reply";
 
 /** Snapshot of the status a reply answers (phone: meta['statusReply'], StatusReplyRef). */
@@ -69,10 +70,13 @@ export interface RichMessageMeta {
   mimeType?: string;
   fileSize?: number;
   durationSecs?: number;
+  thumbUrl?: string;
+  uploading?: boolean;
   waveform?: number[];
   albumItems?: Array<{
     kind?: "image" | "video";
     mediaUrl: string;
+    thumbUrl?: string;
     mediaId?: string;
     mimeType?: string;
     mediaName?: string;
@@ -98,6 +102,7 @@ export interface RichMessageMeta {
   statusReplyAuthor?: string;
   scamWarning?: string;
   blockedMedia?: boolean;
+  openFailed?: boolean;
   linkPreview?: { title?: string; description?: string; url: string; domain?: string };
   /** Phone media key: {v:1, k (base64 AES-256-GCM key), ext, tk?, p?}. */
   e2ee?: { v?: number; k?: string; ext?: string; tk?: string; p?: string; key?: string; iv?: string };
@@ -107,6 +112,7 @@ export interface RichMessageMeta {
     preview: string;
   };
   forwarded?: boolean;
+  forwardCount?: number;
   /** View once: opens on the phone only, so this browser keeps no link, key or caption. */
   viewOnce?: { video: boolean; opened: boolean };
   pollId?: string;
@@ -114,6 +120,7 @@ export interface RichMessageMeta {
   pollOptions?: string[];
   allowMultipleAnswers?: boolean;
   isAnonymous?: boolean;
+  pinnedAt?: number | null;
 }
 
 export interface LocalMessage {

@@ -9,7 +9,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Check } from "lucide-react";
-import { Folder2, Lock1, Notification, NotificationBing, ShieldTick, Trash, ArrowRight3, Add } from "iconsax-react";
+import {
+  Add,
+  ArrowRight3,
+  Folder2,
+  Lock1,
+  Notification,
+  NotificationBing,
+  ShieldTick,
+  Trash,
+} from "iconsax-react";
+import { SafetyNumberDialog } from "./SafetyNumberDialog";
 import { indooDb, type LocalChat, type LocalMessage } from "@/db/indooDb";
 import { chatService } from "@/services/chatService";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -25,7 +35,6 @@ import {
   formatBytes,
   toast,
 } from "./InfoUi";
-import { SafetyNumberDialog } from "./SafetyNumberDialog";
 
 type T = ReturnType<typeof useT>;
 
@@ -167,7 +176,9 @@ export function ManageStorageSheet({ chatId, open, onClose }: { chatId: string; 
 export function ChatLockDialog({ chat, open, onClose }: { chat: LocalChat; open: boolean; onClose: () => void }) {
   const t = useT();
   const locked = useChatStore((s) => s.lockedChatIds.includes(chat.id));
+  const hasLockedChats = useChatStore((s) => s.lockedChatIds.length > 0);
   const passcode = useChatStore((s) => s.chatLockPasscode);
+  const needsExisting = Boolean(passcode) && (hasLockedChats || locked);
   const toggleChatLock = useChatStore((s) => s.toggleChatLock);
   const setChatLockPasscode = useChatStore((s) => s.setChatLockPasscode);
   const [pin, setPin] = useState("");
@@ -181,7 +192,7 @@ export function ChatLockDialog({ chat, open, onClose }: { chat: LocalChat; open:
 
   const submit = () => {
     const entered = pin.trim();
-    if (passcode) {
+    if (needsExisting) {
       if (entered !== passcode) {
         setError(true);
         return;
@@ -200,6 +211,11 @@ export function ChatLockDialog({ chat, open, onClose }: { chat: LocalChat; open:
 
   return (
     <AppDialog open={open} onOpenChange={(o) => !o && onClose()} title={locked ? t("chat_lock_reason_off") : t("chat_lock_reason_on")}>
+      <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+        {needsExisting
+          ? t("web_locked_chats_enter_pin", undefined, "Enter your passcode to continue.")
+          : t("web_chat_lock_create_pin", undefined, "Create a 4–6 digit passcode to lock this chat.")}
+      </p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -213,6 +229,7 @@ export function ChatLockDialog({ chat, open, onClose }: { chat: LocalChat; open:
           aria-label={t("web_chat_passcode", undefined, "Passcode")}
           maxLength={6}
           value={pin}
+          placeholder={t("web_chat_passcode", undefined, "Passcode")}
           onChange={(e) => {
             setPin(e.target.value.replace(/\D/g, ""));
             setError(false);
@@ -220,6 +237,11 @@ export function ChatLockDialog({ chat, open, onClose }: { chat: LocalChat; open:
           className="mt-4 h-[46px] w-full rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 text-center text-[18px] tracking-[0.4em] outline-none focus:border-2 focus:border-[var(--primary)]"
           style={error ? { borderColor: "var(--error)" } : undefined}
         />
+        {error && (
+          <p className="mt-2 text-center text-[12px] font-medium text-[var(--error,#E5484D)]">
+            {t("web_app_lock_incorrect", undefined, "Incorrect passcode. Try again.")}
+          </p>
+        )}
         <DialogActions>
           <DialogButton onClick={onClose}>{t("common_cancel")}</DialogButton>
           <button

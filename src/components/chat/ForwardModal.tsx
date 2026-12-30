@@ -52,22 +52,32 @@ export function ForwardModal({
   };
 
   if (!messages || messages.length === 0) return null;
-  const first = messages[0];
+  const forwardable = messages.filter((m) => !m.meta?.viewOnce);
+  const first = forwardable[0] ?? messages[0];
+  const hasOftenForwarded = forwardable.some((m) => (m.meta?.forwardCount ?? 0) >= 5);
+  const dynamicLimit =
+    forwardable.length === 0
+      ? 0
+      : hasOftenForwarded
+        ? 1
+        : Math.max(1, Math.min(5, Math.floor(30 / forwardable.length)));
   const previewText =
-    messages.length > 1 ? `${messages.length} messages` : first.decodedText.trim() || "Attachment";
-  const full = selectedIds.length >= limit;
+    forwardable.length > 1 ? `${forwardable.length} messages` : first.decodedText.trim() || "Attachment";
+  const full = selectedIds.length >= dynamicLimit;
   const count = selectedIds.length;
-  const enabled = count > 0 && !sending;
+  const enabled = count > 0 && !sending && forwardable.length > 0;
 
   const toggle = (id: string) =>
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= limit ? prev : [...prev, id]));
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= dynamicLimit ? prev : [...prev, id]
+    );
 
   const forward = async () => {
     if (!enabled) return;
     const targets = [...selectedIds];
     setSending(true);
     try {
-      for (const m of messages) {
+      for (const m of forwardable) {
         await chatService.forwardMessage(sourceChatId, m, targets);
       }
       setSelectedIds([]);
@@ -94,7 +104,11 @@ export function ForwardModal({
               <Dialog.Title className="text-[17px] font-bold">
                 {messages.length > 1 ? `Forward ${messages.length} messages` : t("chat_action_forward")}
               </Dialog.Title>
-              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">{`Pick up to ${limit} chats`}</p>
+              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                {dynamicLimit === 0
+                  ? t("chat_view_once_hint")
+                  : `Pick up to ${dynamicLimit} ${dynamicLimit === 1 ? "chat" : "chats"}`}
+              </p>
             </div>
             <button aria-label={t("common_close", undefined, "Close")}
               type="button"

@@ -90,11 +90,13 @@ export function useChatCallLog(chatId: string, peerUserId: string | null | undef
     });
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
+    window.addEventListener("indoo:calls-updated", onFocus);
     return () => {
       alive = false;
       if (timer) clearTimeout(timer);
       off();
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("indoo:calls-updated", onFocus);
     };
   }, [chatId, peerUserId, isGroup]);
 
