@@ -90,7 +90,14 @@ export const WALLPAPER_PRESETS: Array<{ name: string; wallpaper: Wallpaper }> = 
   ),
 ];
 
-export const BUBBLE_COLORS: Array<string | null> = [null, "0xFF0B6E69", "0xFF073B4C", "0xFFF4A62A", "0xFF7C3AED", "0xFFE11D48"];
+export const BUBBLE_COLORS: Array<string | null> = [
+  null,
+  "0xFF2563EB",
+  "0xFF047857",
+  "0xFFB45309",
+  "0xFF7C3AED",
+  "0xFFE11D48",
+];
 
 /** "FFF3F5F8" / "0xFF2563EB" / "#2563EB" -> "#F3F5F8". */
 export function argbToCss(hex: string | null | undefined, fallback = "#EFF3F8"): string {

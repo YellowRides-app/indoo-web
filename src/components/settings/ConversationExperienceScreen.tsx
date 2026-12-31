@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight3, EmojiHappy, Gallery, MessageText, Microphone2, Mobile, Record, TickCircle, Timer1, VolumeHigh } from "iconsax-react";
-import { Check, CheckCheck, CheckCircle2, Palette, Sparkles, Sun, SunDim } from "lucide-react";
+import { Check, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight, Palette, Sparkles, Sun, SunDim } from "lucide-react";
 import { mix } from "color2k";
 import { useThemeStore } from "@/store/useThemeStore";
 import { THEME_CATALOG, type BrightnessMode } from "@/lib/themes";
@@ -63,11 +63,39 @@ export function ThemeCollectionsStrip() {
   const collectionId = useThemeStore((s) => s.collectionId);
   const setCollectionId = useThemeStore((s) => s.setCollectionId);
   const isDark = useThemeStore((s) => s.theme === "dark");
+  const stripRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollStrip = (dir: -1 | 1) => {
+    stripRef.current?.scrollBy({ left: dir * 260, behavior: "smooth" });
+  };
 
   return (
     <>
-      <SectionHeader title={t("profile_theme_collections", { count: THEME_CATALOG.length })} />
-      <div className="flex gap-3 overflow-x-auto px-4 pb-1">
+      <div className="flex items-center justify-between pe-4">
+        <SectionHeader title={t("profile_theme_collections", { count: THEME_CATALOG.length })} />
+        <div className="hidden items-center gap-1 pt-5 sm:flex">
+          <button
+            type="button"
+            aria-label="Scroll themes left"
+            onClick={() => scrollStrip(-1)}
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--chatlist-active)] hover:text-[var(--text-primary)]"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Scroll themes right"
+            onClick={() => scrollStrip(1)}
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--chatlist-active)] hover:text-[var(--text-primary)]"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+      <div
+        ref={stripRef}
+        className="flex gap-3 overflow-x-auto px-4 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
         {THEME_CATALOG.map((c) => {
           const p = palette(c, isDark);
           const selected = collectionId === c.id;
@@ -331,32 +359,36 @@ export function ConversationExperienceScreen() {
 
         {/* BUBBLE COLOR */}
         <SectionHeader title={t("profile_bubble_style")} />
-        <div className="flex h-[70px] items-center overflow-x-auto px-4">
-          {BUBBLE_COLORS.map((color) => {
-            const selected = chatTheme.bubbleColor === color;
-            const bg = color ? argbToCss(color) : "var(--primary)";
-            return (
-              <button
-                key={color ?? "default"}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => update({ ...chatTheme, bubbleColor: color })}
-                className="relative me-4 mb-2 flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full"
-              >
-                {selected && <span className="absolute inset-0 rounded-full border-2 border-[color-mix(in_srgb,var(--primary)_30%,transparent)]" />}
-                <span
-                  className="flex h-[44px] w-[44px] items-center justify-center rounded-full"
-                  style={{ background: bg, boxShadow: selected ? `0 0 12px 2px color-mix(in srgb, ${bg} 40%, transparent)` : undefined }}
+        <div className="mx-4 rounded-[20px] border border-[color-mix(in_srgb,var(--chatlist-divider)_10%,transparent)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] p-3">
+          <div className="grid grid-cols-6 place-items-center gap-2">
+            {BUBBLE_COLORS.map((color) => {
+              const selected = chatTheme.bubbleColor === color;
+              const bg = color ? argbToCss(color) : "var(--bubble-out-bg)";
+              return (
+                <button
+                  key={color ?? "default"}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => update({ ...chatTheme, bubbleColor: color })}
+                  className="indoo-pressable relative flex h-[48px] w-[48px] items-center justify-center rounded-full"
                 >
-                  {selected ? (
-                    <Check className="h-[22px] w-[22px] text-white" strokeWidth={3} />
-                  ) : color == null ? (
-                    <Sparkles className="h-4 w-4 text-white" />
-                  ) : null}
-                </span>
-              </button>
-            );
-          })}
+                  {selected && (
+                    <span className="absolute inset-0 rounded-full border-2 border-[var(--primary)]" />
+                  )}
+                  <span
+                    className="flex h-[38px] w-[38px] items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--text-primary)_14%,transparent)]"
+                    style={{ background: bg }}
+                  >
+                    {selected ? (
+                      <Check className="h-[18px] w-[18px] text-white" strokeWidth={3} />
+                    ) : color == null ? (
+                      <Sparkles className="h-4 w-4 text-white" />
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* ANIMATIONS & SOUNDS */}
