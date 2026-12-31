@@ -721,10 +721,12 @@ export function ChatWindow({ chatId }: { chatId: string }) {
               onClick={() => setInfoPanelOpen(true)}
               className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 text-left"
             >
-              <Avatar name={chat.title} src={chat.avatarUrl} size="sm" isGroup={chat.kind !== "direct"} />
+              <Avatar name={chat.isPeerDeleted ? t("deleted_account_name") : chat.title} src={chat.avatarUrl} size="sm" isGroup={chat.kind !== "direct"} />
               <div className="min-w-0">
-                <h2 className="truncate text-[17px] font-semibold leading-tight text-[var(--appbar-text)]">{chat.title}</h2>
-                {subtitle && <p className="truncate text-[12px] text-[var(--text-secondary)]">{subtitle}</p>}
+                <h2 className="truncate text-[17px] font-semibold leading-tight text-[var(--appbar-text)]">
+                  {chat.isPeerDeleted ? t("deleted_account_name") : chat.title}
+                </h2>
+                {!chat.isPeerDeleted && subtitle && <p className="truncate text-[12px] text-[var(--text-secondary)]">{subtitle}</p>}
               </div>
             </button>
             {(isGroup || (chat.kind === "direct" && chat.peerUserId && !chat.isPeerDeleted)) && (

@@ -401,10 +401,10 @@ export function ConversationExperienceScreen() {
             [
               { key: "splash", icon: Mobile, title: t("profile_splash_style"), value: splashNames[anim.splashStyle] },
               { key: "chatOpen", icon: MessageText, title: t("profile_chat_open_style"), value: chatOpenNames[anim.chatOpenStyle] },
+              { key: "photo", icon: Gallery, title: t("profile_photo_style"), value: photoNames[anim.photoStyle] },
               { key: "reactions", icon: EmojiHappy, title: t("profile_reaction_style"), value: reactionNames[anim.reactionStyle] },
               { key: "voice", icon: Microphone2, title: t("profile_voice_style"), value: voiceNames[anim.voiceStyle] },
               { key: "once", icon: Timer1, title: t("profile_once_style"), value: onceNames[anim.onceStyle] },
-              { key: "photo", icon: Gallery, title: t("profile_photo_style"), value: photoNames[anim.photoStyle] },
             ] as const
           ).map((row, i, arr) => {
             const Icon = row.icon;

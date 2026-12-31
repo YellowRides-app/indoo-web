@@ -144,8 +144,9 @@ export function ContactProfile({
     userService.getBlockStatus(userId).then(setIsBlocked).catch(() => undefined);
   }, [userId]);
 
-  const name = chat.title;
-  const displayName = remote?.displayName?.trim() || contact?.displayName || name;
+  const deleted = Boolean(chat.isPeerDeleted);
+  const name = deleted ? t("deleted_account_name") : chat.title;
+  const displayName = deleted ? t("deleted_account_name") : (remote?.displayName?.trim() || contact?.displayName || name);
   const displayPhone = remote?.phone || contact?.phone || "";
   const displayImage = remote?.avatarUrl || contact?.avatarUrl || chat.avatarUrl || null;
   const displayAbout = displayAboutText(remote?.about ?? contact?.about);
@@ -178,9 +179,11 @@ export function ContactProfile({
       onBack={onClose}
       bg="var(--bg-primary)"
       actions={
-        <AppBarIconButton onClick={() => setEditOpen(true)} label={t("contacts_edit_contact")}>
-          <Edit size={22} color="currentColor" />
-        </AppBarIconButton>
+        !deleted ? (
+          <AppBarIconButton onClick={() => setEditOpen(true)} label={t("contacts_edit_contact")}>
+            <Edit size={22} color="currentColor" />
+          </AppBarIconButton>
+        ) : undefined
       }
     >
       {/* Profile header */}
@@ -218,9 +221,13 @@ export function ContactProfile({
 
       {/* Quick actions */}
       <div className="flex justify-evenly px-4 py-6">
-        <ActionIcon icon={<MessageText size={28} color="currentColor" />} label={t("chat_message")} onClick={onClose} />
-        <ActionIcon icon={<Call size={28} variant="Bold" color="currentColor" />} label={t("contacts_voice")} onClick={() => startCall("VOICE")} />
-        <ActionIcon icon={<Video size={28} variant="Bold" color="currentColor" />} label={t("calls_control_video")} onClick={() => startCall("VIDEO")} />
+        {!deleted && (
+          <>
+            <ActionIcon icon={<MessageText size={28} color="currentColor" />} label={t("chat_message")} onClick={onClose} />
+            <ActionIcon icon={<Call size={28} variant="Bold" color="currentColor" />} label={t("contacts_voice")} onClick={() => startCall("VOICE")} />
+            <ActionIcon icon={<Video size={28} variant="Bold" color="currentColor" />} label={t("calls_control_video")} onClick={() => startCall("VIDEO")} />
+          </>
+        )}
         <ActionIcon
           icon={<SearchNormal size={28} color="currentColor" />}
           label={t("chat_action_search")}

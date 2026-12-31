@@ -645,10 +645,10 @@ export function ChatSidebar() {
                 )}
               >
                 <Avatar
-                  name={chat.title}
+                  name={chat.isPeerDeleted ? t("deleted_account_name") : chat.title}
                   src={chat.avatarUrl}
                   size="md"
-                  isOnline={isPeerOnline}
+                  isOnline={isPeerOnline && !chat.isPeerDeleted}
                   isGroup={chat.kind !== "direct"}
                   ringColor={isSelected ? "var(--chatlist-active)" : "var(--chatlist-item-bg)"}
                 />
@@ -663,7 +663,7 @@ export function ChatSidebar() {
                         <Radio className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
                       )}
                       <span className="truncate text-[16px] font-semibold text-[var(--text-primary)]">
-                        {chat.title}
+                        {chat.isPeerDeleted ? t("deleted_account_name") : chat.title}
                       </span>
                       {chat.isOfficial && (
                         <BadgeCheck className="h-4 w-4 shrink-0 text-[var(--primary)]" />

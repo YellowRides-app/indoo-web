@@ -7,6 +7,7 @@ import {
   EyeSlash,
   InfoCircle,
   LanguageSquare,
+  Microphone2,
   SearchNormal,
   ShieldSecurity,
   TickCircle,
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { APP_LANGUAGES, APPROX_MODEL_MB, ON_DEVICE_LANGUAGES, languageTabOf, nativeNameForOnDevice, onDeviceCodeFor } from "./languages";
 import { LanguageTabs } from "./LanguageTabs";
 import { useDevicePrefs } from "./prefs";
-import { Column, SettingsItem, SettingsScaffold, SettingsSection, Sheet, Spinner, Switch, useSettingsNav, type IconType } from "./ui";
+import { Column, SettingsItem, SettingsScaffold, SettingsSection, SettingsToggle, Sheet, Spinner, Switch, useSettingsNav, type IconType } from "./ui";
 
 interface TargetLanguage {
   code: string;
@@ -272,9 +273,12 @@ export function IntelligenceScreen() {
   const setAutoTranslate = useChatStore((s) => s.setAutoTranslate);
   const preferred = useChatStore((s) => s.preferredTranslateLang);
   const setPreferred = useChatStore((s) => s.setPreferredTranslateLang);
+  const autoTranscribeSince = useChatStore((s) => s.autoTranscribeSince);
+  const setAutoTranscribe = useChatStore((s) => s.setAutoTranscribe);
   const hydrateTranslationPrefs = useChatStore((s) => s.hydrateTranslationPrefs);
   const targetLanguages = useTargetLanguages();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [consentOpen, setConsentOpen] = useState(false);
 
   useEffect(() => {
     hydrateTranslationPrefs();
@@ -318,6 +322,22 @@ export function IntelligenceScreen() {
           </SettingsSection>
         </div>
 
+        <div className="mt-8">
+          <SettingsSection title={t("voice_auto_section", undefined, "VOICE MESSAGES")}>
+            <SettingsToggle
+              icon={Microphone2}
+              title={t("voice_auto_title", undefined, "Auto-Transcribe")}
+              subtitle={t("voice_auto_subtitle", undefined, "New voice messages turn into text by themselves")}
+              value={autoTranscribeSince !== null}
+              onChange={(v) => {
+                if (v) setConsentOpen(true);
+                else setAutoTranscribe(false);
+              }}
+              isLast
+            />
+          </SettingsSection>
+        </div>
+
         <div className="mx-4 mt-12 rounded-[24px] border border-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] bg-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)] p-6">
           <div className="flex items-center gap-3">
             <ShieldSecurity size={20} color="var(--primary)" />
@@ -340,6 +360,21 @@ export function IntelligenceScreen() {
           setPreferred(code);
           // Keep the account's language (what contacts see as "receives in") in step.
           void userService.updatePreferredLanguage(code).catch(() => undefined);
+        }}
+      />
+      <ConfirmDialog
+        open={consentOpen}
+        title={t("voice_auto_consent_title", undefined, "Turn on Auto-Transcribe?")}
+        message={t(
+          "voice_auto_consent_body",
+          undefined,
+          "Every new voice message you receive is sent to IndooChat's servers and a third party when you open the chat, to turn it into text. IndooChat doesn't keep the recordings. This uses characters from your translation plan."
+        )}
+        confirmLabel={t("voice_auto_turn_on", undefined, "Turn On")}
+        onCancel={() => setConsentOpen(false)}
+        onConfirm={() => {
+          setAutoTranscribe(true);
+          setConsentOpen(false);
         }}
       />
     </SettingsScaffold>
