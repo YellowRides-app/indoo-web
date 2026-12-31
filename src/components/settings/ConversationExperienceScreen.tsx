@@ -5,7 +5,7 @@ import { ArrowRight3, EmojiHappy, Gallery, MessageText, Microphone2, Mobile, Rec
 import { Check, CheckCheck, CheckCircle2, ChevronLeft, ChevronRight, Palette, Sparkles, Sun, SunDim } from "lucide-react";
 import { mix } from "color2k";
 import { useThemeStore } from "@/store/useThemeStore";
-import { THEME_CATALOG, type BrightnessMode } from "@/lib/themes";
+import { defaultBubbleOutColor, THEME_CATALOG, type BrightnessMode } from "@/lib/themes";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { AppDialog, DialogActions, DialogButton } from "@/components/common/Dialogs";
@@ -154,6 +154,9 @@ export function ConversationExperienceScreen() {
   const brightnessMode = useThemeStore((s) => s.brightnessMode);
   const setBrightnessMode = useThemeStore((s) => s.setBrightnessMode);
   const isDark = useThemeStore((s) => s.theme === "dark");
+  const collectionId = useThemeStore((s) => s.collectionId);
+  const darkPreset = useThemeStore((s) => s.darkPreset);
+  const defaultBubbleBg = defaultBubbleOutColor(collectionId, isDark, darkPreset);
   const chatTheme = useChatTheme((s) => s.theme);
   const hydrate = useChatTheme((s) => s.hydrate);
   const setGlobalTheme = useChatTheme((s) => s.setGlobalTheme);
@@ -363,7 +366,7 @@ export function ConversationExperienceScreen() {
           <div className="grid grid-cols-6 place-items-center gap-2">
             {BUBBLE_COLORS.map((color) => {
               const selected = chatTheme.bubbleColor === color;
-              const bg = color ? argbToCss(color) : "var(--bubble-out-bg)";
+              const bg = color ? argbToCss(color) : defaultBubbleBg;
               return (
                 <button
                   key={color ?? "default"}

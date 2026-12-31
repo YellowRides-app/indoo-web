@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Gallery, Record, Refresh, TickCircle } from "iconsax-react";
 import { Check, CheckCheck, Sparkles, Sun, SunDim } from "lucide-react";
 import { useThemeStore } from "@/store/useThemeStore";
-import type { BrightnessMode } from "@/lib/themes";
+import { defaultBubbleOutColor, type BrightnessMode } from "@/lib/themes";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -58,7 +58,10 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
   const t = useT();
   const brightnessMode = useThemeStore((s) => s.brightnessMode);
   const setBrightnessMode = useThemeStore((s) => s.setBrightnessMode);
+  const collectionId = useThemeStore((s) => s.collectionId);
+  const darkPreset = useThemeStore((s) => s.darkPreset);
   const isDark = useThemeStore((s) => s.theme === "dark");
+  const defaultBubbleBg = defaultBubbleOutColor(collectionId, isDark, darkPreset);
   const animatedWallpapers = useAnimationPrefs((s) => s.animatedWallpapers);
   const { theme: chatTheme } = useChatWallpaper(chatId);
   const setTheme = useConversationTheme((s) => s.setTheme);
@@ -304,7 +307,7 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
           <div className="grid grid-cols-6 place-items-center gap-2">
             {BUBBLE_COLORS.map((color) => {
               const selected = chatTheme.bubbleColor === color;
-              const bg = color ? argbToCss(color) : "var(--bubble-out-bg)";
+              const bg = color ? argbToCss(color) : defaultBubbleBg;
               return (
                 <button
                   key={color ?? "default"}

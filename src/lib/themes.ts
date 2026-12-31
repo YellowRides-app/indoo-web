@@ -129,6 +129,19 @@ export function resolveIsDark(mode: BrightnessMode): boolean {
   return false;
 }
 
+export function defaultBubbleOutColor(
+  collectionId: string,
+  dark: boolean,
+  darkPreset: DarkPreset = "serene_blue_dark"
+): string {
+  if (dark && darkPreset === "midnight" && collectionId === "indoo") return "#1A4570";
+  if (dark && darkPreset === "amoled" && collectionId === "indoo") return "#003D2E";
+  const row = THEME_CATALOG.find((c) => c.id === collectionId) ?? THEME_CATALOG[0];
+  if (row.id === "indoo") return "#0B6E69";
+  if (row.id === "serene_blue") return dark ? "#1A4570" : "#245EDB";
+  return dark ? mix(row.ink, "#000000", 0.22) : row.ink;
+}
+
 /**
  * Applies the selected IndooChat theme collection + dark preset directly to <html>
  * using the exact CSS variables from the Flutter IndooChat Design System.
