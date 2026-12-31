@@ -17,16 +17,17 @@ import { useChatStore } from "@/store/useChatStore";
 interface ProfileQrDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  initialTab?: "mine" | "scan";
 }
 
-export function ProfileQrDialog({ open, onOpenChange }: ProfileQrDialogProps) {
+export function ProfileQrDialog({ open, onOpenChange, initialTab = "mine" }: ProfileQrDialogProps) {
   const t = useT();
   const me = useAuthStore((s) => s.user);
   const showToast = useChatStore((s) => s.showToast);
   const setActiveChatId = useChatStore((s) => s.setActiveChatId);
   const setActiveNavTab = useChatStore((s) => s.setActiveNavTab);
 
-  const [tab, setTab] = useState<"mine" | "scan">("mine");
+  const [tab, setTab] = useState<"mine" | "scan">(initialTab);
   const [qr, setQr] = useState<ProfileQr | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -57,12 +58,12 @@ export function ProfileQrDialog({ open, onOpenChange }: ProfileQrDialogProps) {
 
   useEffect(() => {
     if (!open) return;
-    setTab("mine");
+    setTab(initialTab);
     setScanInput("");
     setScanResult(null);
     setCopied(false);
     void loadQr();
-  }, [open, loadQr]);
+  }, [open, initialTab, loadQr]);
 
   const handleCopy = async () => {
     if (!qr?.link) return;

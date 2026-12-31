@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight3, Camera, Edit2, Eye, User } from "iconsax-react";
+import { ArrowRight3, User } from "iconsax-react";
 import { userService } from "@/services/userService";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
@@ -144,7 +144,6 @@ export function ProfileEditScreen() {
   const [draftName, setDraftName] = useState("");
   const [draftAbout, setDraftAbout] = useState("");
   const [dpOpen, setDpOpen] = useState(false);
-  const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(() => {
@@ -228,80 +227,35 @@ export function ProfileEditScreen() {
       ) : (
         <div className="mx-auto w-full max-w-[720px]">
           <div className="flex flex-col items-center bg-[var(--bg-primary)] pb-6 pt-6">
-            <div className="relative inline-flex items-center justify-center">
-              <button
-                type="button"
-                disabled={saving}
-                aria-label={profile?.displayName || authUser?.displayName || t("profile_profile")}
-                onClick={() => {
-                  if (photo && avatarShown && !avatarBroken) setPhotoMenuOpen((v) => !v);
-                  else fileRef.current?.click();
-                }}
-                className="indoo-pressable relative h-28 w-28 cursor-pointer overflow-hidden rounded-full bg-[var(--bg-secondary)] transition hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
-              >
-                {photo && avatarShown && !avatarBroken ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={avatarShown} alt="" onError={onAvatarError} className="h-full w-full object-cover" />
-                ) : (
-                  <span className="flex h-full w-full items-center justify-center">
-                    <User size={48} color="var(--text-tertiary)" />
-                  </span>
-                )}
-                {saving && (
-                  <span className="absolute inset-0 flex items-center justify-center bg-black/25">
-                    <Spinner size={24} color="#FFFFFF" />
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                aria-label={t("web_change_photo", undefined, "Change photo")}
-                title={t("web_change_photo", undefined, "Change photo")}
-                onClick={() => {
-                  setPhotoMenuOpen(false);
-                  fileRef.current?.click();
-                }}
-                className="indoo-pressable absolute -right-1 bottom-1 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--primary)] text-white shadow-md ring-2 ring-[var(--bg-primary)] hover:opacity-95 disabled:opacity-50"
-              >
-                <Edit2 size={16} color="currentColor" />
-              </button>
-            </div>
-            {photoMenuOpen && photo && avatarShown && !avatarBroken && (
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-2 rounded-[16px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] p-1.5 shadow-sm">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPhotoMenuOpen(false);
-                    setDpOpen(true);
-                  }}
-                  className="indoo-pressable inline-flex items-center gap-1.5 rounded-[12px] px-3 py-1.5 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--chatlist-active)]"
-                >
-                  <Eye size={15} color="var(--primary)" />
-                  {t("web_view_photo", undefined, "View photo")}
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => {
-                    setPhotoMenuOpen(false);
-                    fileRef.current?.click();
-                  }}
-                  className="indoo-pressable inline-flex items-center gap-1.5 rounded-[12px] px-3 py-1.5 text-[13px] font-semibold text-[var(--primary)] hover:bg-[var(--badge-primary-bg)]"
-                >
-                  <Camera size={15} color="var(--primary)" />
-                  {t("web_change_photo", undefined, "Change photo")}
-                </button>
-              </div>
-            )}
             <button
               type="button"
               disabled={saving}
+              aria-label={profile?.displayName || authUser?.displayName || t("profile_profile")}
               onClick={() => {
-                if (photo && avatarShown && !avatarBroken) setPhotoMenuOpen((v) => !v);
+                if (photo && avatarShown && !avatarBroken) setDpOpen(true);
                 else fileRef.current?.click();
               }}
-              className="indoo-pressable mt-2.5 rounded-[20px] px-4 py-1.5 text-[15px] font-semibold text-[var(--primary)] hover:bg-[var(--badge-primary-bg)] disabled:opacity-50"
+              className="indoo-pressable relative h-28 w-28 cursor-pointer overflow-hidden rounded-full bg-[var(--bg-secondary)] transition hover:opacity-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+            >
+              {photo && avatarShown && !avatarBroken ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={avatarShown} alt="" onError={onAvatarError} className="h-full w-full object-cover" />
+              ) : (
+                <span className="flex h-full w-full items-center justify-center">
+                  <User size={48} color="var(--text-tertiary)" />
+                </span>
+              )}
+              {saving && (
+                <span className="absolute inset-0 flex items-center justify-center bg-black/25">
+                  <Spinner size={24} color="#FFFFFF" />
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => fileRef.current?.click()}
+              className="indoo-pressable mt-3 rounded-[20px] px-4 py-1.5 text-[15px] font-semibold text-[var(--primary)] hover:bg-[var(--badge-primary-bg)] disabled:opacity-50"
             >
               {t("profile_edit")}
             </button>
@@ -319,16 +273,16 @@ export function ProfileEditScreen() {
           </div>
           <div className="h-2" />
           <FieldTile
-            label={t("profile_name")}
-            value={profile?.displayName?.trim() ? profile.displayName : t("profile_add_name")}
-            muted={!profile?.displayName?.trim()}
-            onClick={saving ? undefined : () => setEditing("name")}
-          />
-          <FieldTile
             label={t("profile_about")}
             value={about || t("profile_add_about")}
             muted={!about}
             onClick={saving ? undefined : () => setEditing("about")}
+          />
+          <FieldTile
+            label={t("profile_name")}
+            value={profile?.displayName?.trim() ? profile.displayName : t("profile_add_name")}
+            muted={!profile?.displayName?.trim()}
+            onClick={saving ? undefined : () => setEditing("name")}
           />
           <FieldTile label={t("auth_phone_hint")} value={phone || "—"} showChevron={false} />
           <div className="h-8" />
@@ -396,74 +350,29 @@ export function ProfileEditScreen() {
         </div>
         <div className="space-y-4 overflow-y-auto px-5 pb-6 pt-2">
           <div className="flex flex-col items-center">
-            <div className="relative inline-flex items-center justify-center">
-              <button
-                type="button"
-                disabled={saving}
-                aria-label={draftName || t("profile_profile")}
-                onClick={() => {
-                  if (photo && avatarShown && !avatarBroken) setPhotoMenuOpen((v) => !v);
-                  else fileRef.current?.click();
-                }}
-                className="indoo-pressable relative h-24 w-24 shrink-0 overflow-hidden rounded-full bg-[var(--bg-secondary)] ring-2 ring-[var(--appbar-border)] transition hover:opacity-95"
-              >
-                {photo && avatarShown && !avatarBroken ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={avatarShown} alt="" onError={onAvatarError} className="h-full w-full object-cover" />
-                ) : (
-                  <span className="flex h-full w-full items-center justify-center">
-                    <User size={40} color="var(--text-tertiary)" />
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                aria-label={t("web_change_photo", undefined, "Change photo")}
-                title={t("web_change_photo", undefined, "Change photo")}
-                onClick={() => {
-                  setPhotoMenuOpen(false);
-                  fileRef.current?.click();
-                }}
-                className="indoo-pressable absolute -right-1 bottom-0.5 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--primary)] text-white shadow-md ring-2 ring-[var(--bg-primary)] hover:opacity-95 disabled:opacity-50"
-              >
-                <Edit2 size={14} color="currentColor" />
-              </button>
-            </div>
-            {photoMenuOpen && photo && avatarShown && !avatarBroken && (
-              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 rounded-[16px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)] p-1.5 shadow-sm">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPhotoMenuOpen(false);
-                    setDpOpen(true);
-                  }}
-                  className="indoo-pressable inline-flex items-center gap-1.5 rounded-[12px] px-3 py-1.5 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--chatlist-active)]"
-                >
-                  <Eye size={15} color="var(--primary)" />
-                  {t("web_view_photo", undefined, "View photo")}
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => {
-                    setPhotoMenuOpen(false);
-                    fileRef.current?.click();
-                  }}
-                  className="indoo-pressable inline-flex items-center gap-1.5 rounded-[12px] px-3 py-1.5 text-[13px] font-semibold text-[var(--primary)] hover:bg-[var(--badge-primary-bg)]"
-                >
-                  <Camera size={15} color="var(--primary)" />
-                  {t("web_change_photo", undefined, "Change photo")}
-                </button>
-              </div>
-            )}
             <button
               type="button"
               disabled={saving}
+              aria-label={draftName || t("profile_profile")}
               onClick={() => {
-                if (photo && avatarShown && !avatarBroken) setPhotoMenuOpen((v) => !v);
+                if (photo && avatarShown && !avatarBroken) setDpOpen(true);
                 else fileRef.current?.click();
               }}
+              className="indoo-pressable relative h-24 w-24 shrink-0 overflow-hidden rounded-full bg-[var(--bg-secondary)] ring-2 ring-[var(--appbar-border)] transition hover:opacity-95"
+            >
+              {photo && avatarShown && !avatarBroken ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={avatarShown} alt="" onError={onAvatarError} className="h-full w-full object-cover" />
+              ) : (
+                <span className="flex h-full w-full items-center justify-center">
+                  <User size={40} color="var(--text-tertiary)" />
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => fileRef.current?.click()}
               className="indoo-pressable mt-2 rounded-[16px] px-3 py-1 text-[14px] font-semibold text-[var(--primary)] hover:bg-[var(--badge-primary-bg)]"
             >
               {t("profile_edit")}
@@ -471,33 +380,27 @@ export function ProfileEditScreen() {
           </div>
 
           <label className="block">
-            <span className="mb-1 block text-[12px] font-medium text-[var(--primary)]">{t("profile_name")}</span>
-            <div className="relative flex items-center">
-              <input
-                autoFocus
-                maxLength={AppLimits.profileName}
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                placeholder={t("profile_add_name")}
-                className="w-full rounded-[12px] border border-[var(--text-tertiary)] bg-transparent py-2.5 pl-3 pr-9 text-[16px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-2 focus:border-[var(--primary)]"
-              />
-              <ArrowRight3 size={15} color="var(--text-tertiary)" className="pointer-events-none absolute right-3 opacity-60 rtl:rotate-180" />
-            </div>
+            <span className="mb-1 block text-[12px] font-medium text-[var(--primary)]">{t("profile_about")}</span>
+            <textarea
+              rows={3}
+              maxLength={AppLimits.about}
+              value={draftAbout}
+              onChange={(e) => setDraftAbout(e.target.value)}
+              placeholder={t("profile_about_hint")}
+              className="w-full resize-none rounded-[12px] border border-[var(--text-tertiary)] bg-transparent px-3 py-2.5 text-[15px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-2 focus:border-[var(--primary)]"
+            />
           </label>
 
           <label className="block">
-            <span className="mb-1 block text-[12px] font-medium text-[var(--primary)]">{t("profile_about")}</span>
-            <div className="relative flex items-center">
-              <textarea
-                rows={3}
-                maxLength={AppLimits.about}
-                value={draftAbout}
-                onChange={(e) => setDraftAbout(e.target.value)}
-                placeholder={t("profile_about_hint")}
-                className="w-full resize-none rounded-[12px] border border-[var(--text-tertiary)] bg-transparent py-2.5 pl-3 pr-9 text-[15px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-2 focus:border-[var(--primary)]"
-              />
-              <ArrowRight3 size={15} color="var(--text-tertiary)" className="pointer-events-none absolute right-3 top-3.5 opacity-60 rtl:rotate-180" />
-            </div>
+            <span className="mb-1 block text-[12px] font-medium text-[var(--primary)]">{t("profile_name")}</span>
+            <input
+              autoFocus
+              maxLength={AppLimits.profileName}
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              placeholder={t("profile_add_name")}
+              className="w-full rounded-[12px] border border-[var(--text-tertiary)] bg-transparent px-3 py-2.5 text-[16px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-2 focus:border-[var(--primary)]"
+            />
           </label>
         </div>
       </Sheet>

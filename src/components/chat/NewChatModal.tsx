@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarPlus, Check, Download, Loader2, Megaphone, RotateCw, Search, Smartphone, UserPlus, Users, X } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Check, Download, Loader2, Megaphone, QrCode, RotateCw, Search, Smartphone, UserPlus, Users, X } from "lucide-react";
 import { People } from "iconsax-react";
 import { useChatStore } from "@/store/useChatStore";
 import { chatService } from "@/services/chatService";
 import { indooDb } from "@/db/indooDb";
 import { CreateCommunityScreen } from "@/components/community/CreateCommunityDialog";
+import { ProfileQrDialog } from "@/components/settings/ProfileQrDialog";
 import {
   canPickDeviceContacts,
   formatPhoneDisplay,
@@ -43,6 +44,7 @@ export function NewChatModal() {
   const [query, setQuery] = useState("");
   const [sheet, setSheet] = useState<"none" | "group" | "contact" | "event">("none");
   const [communityOpen, setCommunityOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [groupName, setGroupName] = useState("");
@@ -111,6 +113,7 @@ export function NewChatModal() {
     setQuery("");
     setSearching(false);
     setSheet("none");
+    setQrOpen(false);
     void load();
   }, [open, load, initialSheet]);
 
@@ -314,6 +317,7 @@ export function NewChatModal() {
         <div className="mx-auto w-full max-w-[720px]">
           <ActionTile icon={<Users className="h-5 w-5" />} title={t("contacts_new_group")} onClick={() => setSheet("group")} />
           <ActionTile icon={<UserPlus className="h-5 w-5" />} title={t("contacts_new_contact")} onClick={() => setSheet("contact")} />
+          <ActionTile icon={<QrCode className="h-5 w-5" />} title={t("qr_scan_code")} onClick={() => setQrOpen(true)} />
           <ActionTile
             icon={<People size={20} color="var(--primary)" variant="Bulk" />}
             title={t("community_new")}
@@ -584,6 +588,7 @@ export function NewChatModal() {
           st.setActiveCommunityId(c.id);
         }}
       />
+      <ProfileQrDialog open={qrOpen} onOpenChange={setQrOpen} initialTab="scan" />
     </div>
   );
 }

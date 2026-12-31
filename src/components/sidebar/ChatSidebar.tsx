@@ -25,7 +25,6 @@ import {
   Plus,
   Radio,
   Search,
-  Star,
   Trash2,
   User,
   UserPlus,
@@ -278,7 +277,7 @@ export function ChatSidebar() {
                 </button>
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
-                {/* Same four entries as the phone (chat_list_screen.dart NativeMenuButton). */}
+                {/* Same seven entries as the phone (chat_list_screen.dart NativeMenuButton). */}
                 <DropdownMenu.Content
                   align="start"
                   sideOffset={6}
@@ -314,9 +313,9 @@ export function ChatSidebar() {
                     <Archive className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
                     <span>{t("chat_list_archived_chats")}</span>
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => useChatStore.getState().setStarredModalOpen(true)} className="flex cursor-pointer items-center gap-3.5 rounded-[10px] px-4 py-3 text-[15px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
-                    <Star className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
-                    <span>{t("starred_title")}</span>
+                  <DropdownMenu.Item onSelect={() => setQuickCameraOpen(true)} className="flex cursor-pointer items-center gap-3.5 rounded-[10px] px-4 py-3 text-[15px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
+                    <Camera className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
+                    <span>{t("calls_control_camera")}</span>
                   </DropdownMenu.Item>
                   <DropdownMenu.Item onSelect={() => setActiveNavTab("settings")} className="flex cursor-pointer items-center gap-3.5 rounded-[10px] px-4 py-3 text-[15px] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--chatlist-active)] focus:bg-[var(--chatlist-active)]">
                     <User className="h-[18px] w-[18px] shrink-0 text-[var(--primary)]" />
