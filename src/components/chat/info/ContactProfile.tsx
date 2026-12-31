@@ -17,7 +17,9 @@ import {
   ReceiveSquare,
   Lock,
   SearchNormal,
+  ShieldTick,
   Star,
+  Timer1,
   Video,
 } from "iconsax-react";
 import { indooDb, type LocalChat } from "@/db/indooDb";
@@ -33,7 +35,8 @@ import type { UserProfile } from "@/types/api";
 import { useT } from "@/lib/i18n";
 import { AppBarIconButton, InfoScreen, InfoSheet, Switch, toast } from "./InfoUi";
 import type { InfoRoute } from "./routes";
-import { ChatLockDialog } from "./infoActions";
+import { ChatLockDialog, DisappearingSheet, disappearLabel } from "./infoActions";
+import { SafetyNumberDialog } from "./SafetyNumberDialog";
 
 const LANG_NAMES: Record<string, string> = {
   hi: "Hindi",
@@ -122,7 +125,7 @@ export function ContactProfile({
   const [blockConfirm, setBlockConfirm] = useState(false);
   const [report, setReport] = useState<ReportTarget | null>(null);
   const [preview, setPreview] = useState(false);
-  const [extraSheet, setExtraSheet] = useState<"lock" | null>(null);
+  const [extraSheet, setExtraSheet] = useState<"disappear" | "lock" | "safety" | null>(null);
   const locked = useChatStore((s) => s.lockedChatIds.includes(chat.id));
   const starredCount =
     useLiveQuery(
@@ -185,6 +188,7 @@ export function ContactProfile({
         <button
           type="button"
           onClick={() => displayImage && setPreview(true)}
+          aria-label={t("web_a11y_open_photo", undefined, "Open photo")}
           className="indoo-pressable flex h-[108px] w-[108px] cursor-pointer items-center justify-center overflow-hidden rounded-full bg-[var(--bg-secondary)]"
         >
           {displayImage ? (
@@ -281,12 +285,28 @@ export function ContactProfile({
         />
         <div className="ml-4 h-px bg-[var(--appbar-border)]" />
         <InfoTile
+          icon={<Timer1 size={24} color="currentColor" />}
+          title={t("disappear_title")}
+          trailing={<span className="text-[14px] text-[var(--text-secondary)]">{disappearLabel(t, chat.disappearingTtl)}</span>}
+          onClick={() => setExtraSheet("disappear")}
+        />
+        <div className="ml-4 h-px bg-[var(--appbar-border)]" />
+        <InfoTile
           icon={<Lock size={24} color="currentColor" />}
           title={t("chat_action_lock")}
           trailing={<span className="text-[14px] text-[var(--text-secondary)]">{locked ? t("chat_lock_state_on") : ""}</span>}
           onClick={() => setExtraSheet("lock")}
         />
+        <div className="ml-4 h-px bg-[var(--appbar-border)]" />
+        <InfoTile
+          icon={<ShieldTick size={24} color="currentColor" />}
+          title={t("chat_verify_safety_number")}
+          trailing={<Chevron />}
+          onClick={() => setExtraSheet("safety")}
+        />
       </div>
+      <DisappearingSheet chat={chat} open={extraSheet === "disappear"} onClose={() => setExtraSheet(null)} />
+      <SafetyNumberDialog open={extraSheet === "safety"} onClose={() => setExtraSheet(null)} userId={userId} userName={name} />
       <ChatLockDialog chat={chat} open={extraSheet === "lock"} onClose={() => setExtraSheet(null)} />
 
       {/* Danger zone */}

@@ -16,6 +16,7 @@ import {
   useAnimationPrefs,
   type ChatOpenStyle,
   type OnceStyle,
+  type PhotoStyle,
   type ReactionStyle,
   type SoundLevel,
   type SplashStyle,
@@ -125,7 +126,7 @@ export function ConversationExperienceScreen() {
   const setGlobalTheme = useChatTheme((s) => s.setGlobalTheme);
   const anim = useAnimationPrefs();
   const [dimDraft, setDimDraft] = useState<number | null>(null);
-  const [animModal, setAnimModal] = useState<"splash" | "chatOpen" | "reactions" | "voice" | "once" | null>(null);
+  const [animModal, setAnimModal] = useState<"splash" | "chatOpen" | "reactions" | "voice" | "once" | "photo" | null>(null);
   const [playKey, setPlayKey] = useState(0);
   const [mixIdx, setMixIdx] = useState(0);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -134,7 +135,7 @@ export function ConversationExperienceScreen() {
   const mixEmoji = MIX_EMOJIS[mixIdx % MIX_EMOJIS.length];
 
   const triggerPreview = (
-    kind: "splash" | "chatOpen" | "reactions" | "voice" | "once",
+    kind: "splash" | "chatOpen" | "reactions" | "voice" | "once" | "photo",
     opts?: {
       reactionStyle?: ReactionStyle;
       reactionSound?: SoundLevel;
@@ -245,6 +246,11 @@ export function ConversationExperienceScreen() {
     syahi: t("once_style_syahi"),
     tijori: t("once_style_tijori"),
     camera: t("once_style_camera"),
+  };
+  const photoNames: Record<PhotoStyle, string> = {
+    normal: t("animation_style_normal"),
+    chitra: t("photo_style_chitra"),
+    khidki: t("photo_style_khidki"),
   };
 
   return (
@@ -358,6 +364,7 @@ export function ConversationExperienceScreen() {
               { key: "reactions", icon: EmojiHappy, title: t("profile_reaction_style"), value: reactionNames[anim.reactionStyle] },
               { key: "voice", icon: Microphone2, title: t("profile_voice_style"), value: voiceNames[anim.voiceStyle] },
               { key: "once", icon: Timer1, title: t("profile_once_style"), value: onceNames[anim.onceStyle] },
+              { key: "photo", icon: Gallery, title: t("profile_photo_style"), value: photoNames[anim.photoStyle] },
             ] as const
           ).map((row, i, arr) => {
             const Icon = row.icon;
@@ -549,7 +556,9 @@ export function ConversationExperienceScreen() {
                 ? t("profile_reaction_style")
                 : animModal === "voice"
                   ? t("profile_voice_style")
-                  : t("profile_once_style")
+                  : animModal === "photo"
+                    ? t("profile_photo_style")
+                    : t("profile_once_style")
         }
       >
         {animModal && (
@@ -564,6 +573,7 @@ export function ConversationExperienceScreen() {
               voiceSound={anim.voiceSound}
               onceStyle={anim.onceStyle}
               onceSound={anim.onceSound}
+              photoStyle={anim.photoStyle}
               mixEmoji={mixEmoji}
               styleLabel={
                 animModal === "splash"
@@ -574,7 +584,9 @@ export function ConversationExperienceScreen() {
                       ? reactionNames[anim.reactionStyle]
                       : animModal === "voice"
                         ? voiceNames[anim.voiceStyle]
-                        : onceNames[anim.onceStyle]
+                        : animModal === "photo"
+                          ? photoNames[anim.photoStyle]
+                          : onceNames[anim.onceStyle]
               }
               playKey={playKey}
               onReplay={() => triggerPreview(animModal)}
@@ -631,7 +643,18 @@ export function ConversationExperienceScreen() {
                             triggerPreview("voice", { voiceStyle: id });
                           },
                         }))
-                      : (Object.entries(onceNames) as Array<[OnceStyle, string]>).map(([id, label]) => ({
+                      : animModal === "photo"
+                        ? (Object.entries(photoNames) as Array<[PhotoStyle, string]>).map(([id, label]) => ({
+                            id,
+                            label,
+                            hint: t(`photo_style_${id}_hint`),
+                            selected: anim.photoStyle === id,
+                            onPick: () => {
+                              anim.setPref("photoStyle", id);
+                              triggerPreview("photo");
+                            },
+                          }))
+                        : (Object.entries(onceNames) as Array<[OnceStyle, string]>).map(([id, label]) => ({
                           id,
                           label,
                           hint: t(`once_style_${id}_hint`),

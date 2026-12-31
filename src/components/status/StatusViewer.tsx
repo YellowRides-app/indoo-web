@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft } from "lucide-react";
-import { Eye, Flag, Heart, More, Send, Trash, VolumeHigh, VolumeSlash } from "iconsax-react";
+import { Call, Eye, EyeSlash, Flag, Heart, MessageText, More, Notification, NotificationBing, Send, Trash, User, Video } from "iconsax-react";
+import { startOneToOneCall } from "@/components/calls/callApi";
 import { useChatStore } from "@/store/useChatStore";
 import { chatService } from "@/services/chatService";
 import { ConfirmDialog } from "@/components/common/Dialogs";
@@ -98,6 +99,15 @@ export function StatusViewer({
   const [liked, setLiked] = useState<Record<string, boolean>>({});
   const [likePulse, setLikePulse] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [notifyIds, setNotifyIds] = useState<Set<string>>(() => new Set());
+  const [togglingNotify, setTogglingNotify] = useState(false);
+
+  useEffect(() => {
+    void statusApi
+      .getNotifications()
+      .then((ids) => setNotifyIds(new Set(ids)))
+      .catch(() => undefined);
+  }, []);
   const [viewersOpen, setViewersOpen] = useState(false);
   const [confirm, setConfirm] = useState<"none" | "report" | "delete">("none");
   const [viewers, setViewers] = useState<{ viewers: Viewer[]; readReceiptsEnabled: boolean } | null>(null);
@@ -516,6 +526,7 @@ export function StatusViewer({
                     type="button"
                     onClick={() => setMenuOpen(true)}
                     className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10"
+                    aria-label={t("web_a11y_more_options", undefined, "More options")}
                   >
                     <More size={22} color="#fff" />
                   </button>
@@ -645,21 +656,112 @@ export function StatusViewer({
             </div>
           </div>
 
-          {/* Mute / report menu */}
+          {/* Status owner menu (status_viewer_screen.dart) */}
           <BottomSheet open={menuOpen} onClose={() => setMenuOpen(false)} title={user.name}>
             <SheetTile
-              icon={muted ? <VolumeHigh size={22} color="currentColor" /> : <VolumeSlash size={22} color="currentColor" />}
-              title={muted ? `Unmute ${user.name}` : `Mute ${user.name}`}
-              subtitle={muted ? "Their updates will show again" : "Hide their updates from this device"}
+              icon={<MessageText size={22} color="currentColor" />}
+              title={t("status_menu_message")}
+              onClick={async () => {
+                setMenuOpen(false);
+                try {
+                  const chat = await chatService.createDirectConversation(user.userId);
+                  useChatStore.getState().setActiveNavTab("chats");
+                  useChatStore.getState().setActiveChatId(chat.id);
+                  close();
+                } catch {
+                  showToast(t("status_could_not_send_try_again"));
+                }
+              }}
+            />
+            <SheetTile
+              icon={<Call size={22} color="currentColor" />}
+              title={t("status_menu_voice_call")}
+              onClick={() => {
+                setMenuOpen(false);
+                close();
+                void startOneToOneCall({ userId: user.userId, name: user.name, avatarUrl: user.imageUrl }, "audio");
+              }}
+            />
+            <SheetTile
+              icon={<Video size={22} color="currentColor" />}
+              title={t("status_menu_video_call")}
+              onClick={() => {
+                setMenuOpen(false);
+                close();
+                void startOneToOneCall({ userId: user.userId, name: user.name, avatarUrl: user.imageUrl }, "video");
+              }}
+            />
+            <SheetTile
+              icon={<User size={22} color="currentColor" />}
+              title={t("status_menu_view_contact")}
+              onClick={async () => {
+                setMenuOpen(false);
+                try {
+                  const chat = await chatService.createDirectConversation(user.userId);
+                  useChatStore.getState().setActiveNavTab("chats");
+                  useChatStore.getState().setActiveChatId(chat.id);
+                  useChatStore.getState().setInfoPanelOpen(true);
+                  close();
+                } catch {
+                  showToast(t("status_could_not_send_try_again"));
+                }
+              }}
+            />
+            <SheetTile
+              icon={
+                notifyIds.has(user.userId) ? (
+                  <NotificationBing size={22} color="var(--primary)" />
+                ) : (
+                  <Notification size={22} color="currentColor" />
+                )
+              }
+              title={
+                notifyIds.has(user.userId)
+                  ? t("status_menu_notify_off")
+                  : t("status_menu_notify_on")
+              }
+              onClick={async () => {
+                if (togglingNotify) return;
+                const next = !notifyIds.has(user.userId);
+                setTogglingNotify(true);
+                setMenuOpen(false);
+                try {
+                  await statusApi.setNotifications(user.userId, next);
+                  setNotifyIds((prev) => {
+                    const s = new Set(prev);
+                    if (next) s.add(user.userId);
+                    else s.delete(user.userId);
+                    return s;
+                  });
+                  showToast(
+                    t(next ? "status_menu_notify_on_done" : "status_menu_notify_off_done", {
+                      name: user.name,
+                    })
+                  );
+                } catch {
+                  showToast(t("status_could_not_send_try_again"));
+                } finally {
+                  setTogglingNotify(false);
+                }
+              }}
+            />
+            <SheetTile
+              icon={<EyeSlash size={22} color="currentColor" />}
+              title={muted ? t("status_menu_unhide") : t("status_menu_hide")}
               onClick={() => {
                 setMenuOpen(false);
                 onToggleMute(user.userId);
+                showToast(
+                  t(muted ? "status_menu_unhidden_done" : "status_menu_hidden_done", {
+                    name: user.name,
+                  })
+                );
                 close();
               }}
             />
             <SheetTile
               icon={<Flag size={22} color="currentColor" />}
-              title={t("status_report_status")}
+              title={t("status_menu_report")}
               danger
               onClick={() => {
                 setMenuOpen(false);

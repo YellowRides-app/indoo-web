@@ -9,6 +9,7 @@ import { useAvatarSrc } from "@/components/common/Avatar";
 import { DpViewerModal } from "@/components/common/DpViewerModal";
 import type { UserProfile } from "@/types/api";
 import { useT } from "@/lib/i18n";
+import { AppLimits } from "@/lib/limits";
 import { cn } from "@/lib/utils";
 import { SettingsScaffold, Sheet, Spinner } from "./ui";
 
@@ -338,7 +339,7 @@ export function ProfileEditScreen() {
         open={editing === "name"}
         title={t("profile_name")}
         initial={profile?.displayName ?? ""}
-        maxLength={25}
+        maxLength={AppLimits.profileName}
         onCancel={() => setEditing(null)}
         onSave={(v) => {
           setEditing(null);
@@ -355,7 +356,7 @@ export function ProfileEditScreen() {
         open={editing === "about"}
         title={t("profile_about")}
         initial={about}
-        maxLength={139}
+        maxLength={AppLimits.about}
         multiline
         hint={t("profile_about_hint")}
         onCancel={() => setEditing(null)}
@@ -474,7 +475,7 @@ export function ProfileEditScreen() {
             <div className="relative flex items-center">
               <input
                 autoFocus
-                maxLength={25}
+                maxLength={AppLimits.profileName}
                 value={draftName}
                 onChange={(e) => setDraftName(e.target.value)}
                 placeholder={t("profile_add_name")}
@@ -489,7 +490,7 @@ export function ProfileEditScreen() {
             <div className="relative flex items-center">
               <textarea
                 rows={3}
-                maxLength={139}
+                maxLength={AppLimits.about}
                 value={draftAbout}
                 onChange={(e) => setDraftAbout(e.target.value)}
                 placeholder={t("profile_about_hint")}

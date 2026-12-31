@@ -14,9 +14,11 @@ import {
   Clock,
   Download,
   ExternalLink,
+  EyeOff,
   FileText,
   Languages,
   Loader2,
+  Mic,
   RefreshCw,
   Reply,
   ShieldAlert,
@@ -32,18 +34,18 @@ import { useChatStore } from "@/store/useChatStore";
 import { VoiceNotePlayer } from "@/components/chat/VoiceNotePlayer";
 import { PollBubble } from "@/components/chat/bubbles/PollBubble";
 import { ContactBubble } from "@/components/chat/bubbles/ContactBubble";
+import { ViewOnceBubble } from "@/components/chat/bubbles/ViewOnceBubble";
 import { LocationBubble } from "@/components/chat/bubbles/LocationBubble";
 import { useBubbleGestures } from "@/components/chat/bubbles/useBubbleGestures";
 import { MessageActionsSheet } from "@/components/chat/MessageActionsSheet";
 import { VideoThumb } from "@/components/chat/MediaViewer";
 import { mediaService } from "@/services/mediaService";
 import { chatService } from "@/services/chatService";
+import { EDIT_WINDOW_MS } from "@/services/messageControl";
 import { soundService } from "@/services/soundService";
-import { apiRequest, isDevLocalSession } from "@/services/apiClient";
 import { looksForeign } from "@/services/foreignText";
 import { resolveReactionStyle, useAnimationPrefs, type ReactionStyle } from "@/components/settings/animationPrefs";
 import { renderReactionFrame, rxDurationMs } from "@/components/settings/ReactionCanvas";
-import { OnceViewerModal } from "@/components/chat/OnceViewerModal";
 import { wsClient } from "@/services/wsClient";
 import { useE2eeMediaSrc } from "@/services/e2eeMedia";
 import { useAuthedSrc } from "@/components/status/statusApi";
@@ -51,6 +53,50 @@ import { TRANSLATION_LANGUAGES, translationService } from "@/services/translatio
 
 const EMOJI_ONLY_RE =
   /^(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}|\uFE0F|\u200D|\s){1,12}$/u;
+
+/** external_media.dart: blocks third-party image/video/gif URLs on incoming messages until tapped. */
+function isExternalMediaUrl(rawUrl?: string | null): boolean {
+  const u = (rawUrl || "").trim();
+  if (!u) return false;
+  if (u.startsWith("blob:") || u.startsWith("data:") || u.startsWith("/")) return false;
+  try {
+    const parsed = new URL(u);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "api.indoochat.com" ||
+      host === "indoochat.com" ||
+      host.endsWith(".indoochat.com") ||
+      host === "giphy.com" ||
+      host.endsWith(".giphy.com") ||
+      host === "localhost" ||
+      host === "127.0.0.1"
+    ) {
+      return false;
+    }
+    if (typeof window !== "undefined" && host === window.location.hostname.toLowerCase()) {
+      return false;
+    }
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+async function audioUrlToBase64(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  const blob = await res.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Read failed"));
+    reader.onload = () => {
+      const s = typeof reader.result === "string" ? reader.result : "";
+      const comma = s.indexOf(",");
+      resolve(comma >= 0 ? s.slice(comma + 1) : s);
+    };
+    reader.readAsDataURL(blob);
+  });
+}
 
 function renderLinkifiedText(text: string, isOwn: boolean) {
   const tokenRe =
@@ -114,12 +160,14 @@ function AlbumTile({
   extraCount: number;
   onClick: () => void;
 }) {
+  const t = useT();
   const authed = useAuthedSrc(item.mediaUrl);
   const src = item.mediaUrl.includes("/media/") ? authed : (authed ?? item.mediaUrl);
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-label={item.kind === "video" ? t("web_a11y_open_video", undefined, "Open video") : t("web_a11y_open_photo", undefined, "Open photo")}
       className="relative aspect-square overflow-hidden bg-black/20"
     >
       {!src ? (
@@ -201,6 +249,7 @@ export function MessageBubble({
   const t = useT();
   const preferredTranslateLang = useChatStore((s) => s.preferredTranslateLang);
   const autoTranslate = useChatStore((s) => s.autoTranslate);
+  const autoTranscribeSince = useChatStore((s) => s.autoTranscribeSince);
   const privacyMode = useChatStore((s) => s.privacyMode);
   const deliveryPulse = useChatStore((s) => s.deliveryPulse);
   const [translatedPreview, setTranslatedPreview] = useState<string | null>(null);
@@ -212,6 +261,13 @@ export function MessageBubble({
   const [translating, setTranslating] = useState(false);
   const [consentPendingLang, setConsentPendingLang] = useState<string | null>(null);
   const [showOriginalExpanded, setShowOriginalExpanded] = useState(false);
+  const [transcript, setTranscript] = useState<string | null>(null);
+  const [transcriptTranslation, setTranscriptTranslation] = useState<string | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
+  const [transcribeConsentOpen, setTranscribeConsentOpen] = useState(false);
+  const [transcribeError, setTranscribeError] = useState<string | null>(null);
+  const [transcribeAttempted, setTranscribeAttempted] = useState(false);
+  const [externalRevealed, setExternalRevealed] = useState(false);
   const [resolvedMediaUrl, setResolvedMediaUrl] = useState<string | undefined>(
     message.meta?.mediaUrl
   );
@@ -219,7 +275,6 @@ export function MessageBubble({
   const [mediaLoadError, setMediaLoadError] = useState(false);
   const [scamDismissed, setScamDismissed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [onceViewerOpen, setOnceViewerOpen] = useState(false);
   const reactionStyle = useAnimationPrefs((s) => s.reactionStyle);
   const reactionSound = useAnimationPrefs((s) => s.reactionSound);
   const [activeReactionFx, setActiveReactionFx] = useState<{ emoji: string; key: number } | null>(null);
@@ -256,6 +311,85 @@ export function MessageBubble({
   );
   const isE2eeMedia = Boolean(message.meta?.e2ee?.k && message.meta?.mediaUrl);
   const authedDirectSrc = useAuthedSrc(!isE2eeMedia ? (resolvedMediaUrl || message.meta?.mediaUrl) : null);
+
+  const activeVoiceSrc =
+    message.contentType === "voice_note" || message.contentType === "audio"
+      ? isE2eeMedia
+        ? e2eeMedia.src
+        : authedDirectSrc || resolvedMediaUrl || message.meta?.mediaUrl
+      : undefined;
+
+  const executeVoiceTranscribe = async (audioSrc?: string) => {
+    const src = audioSrc || activeVoiceSrc;
+    if (!src || transcribing) return;
+    setTranscribeConsentOpen(false);
+    setTranscribeError(null);
+    setTranscribeAttempted(true);
+    setTranscribing(true);
+    try {
+      try {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("indoochat-voice-consent-accepted", "1");
+        }
+      } catch {}
+      const cached = await indooDb.translations.get(`voice-transcript:${message.id}`).catch(() => undefined);
+      if (cached?.translatedText) {
+        setTranscript(cached.translatedText);
+        return;
+      }
+      const b64 = await audioUrlToBase64(src);
+      const res = await translationService.transcribeVoice(b64);
+      if (!res.text) {
+        setTranscribeError(t("voice_translate_failed"));
+        return;
+      }
+      setTranscript(res.text);
+      await indooDb.translations
+        .put({
+          key: `voice-transcript:${message.id}`,
+          messageId: message.id,
+          targetLang: "transcript",
+          sourceLang: res.language || "auto",
+          translatedText: res.text,
+          cachedAt: Date.now(),
+        })
+        .catch(() => undefined);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (/402|limit|quota/i.test(msg)) setTranscribeError(t("voice_translate_limit"));
+      else if (/503|unavailable/i.test(msg)) setTranscribeError(t("voice_translate_unavailable"));
+      else setTranscribeError(t("voice_translate_failed"));
+    } finally {
+      setTranscribing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (message.contentType !== "voice_note" && message.contentType !== "audio") return;
+    let cancelled = false;
+    indooDb.translations
+      .get(`voice-transcript:${message.id}`)
+      .then((cached) => {
+        if (!cancelled && cached?.translatedText) {
+          setTranscript(cached.translatedText);
+          setTranscribeAttempted(true);
+        } else if (
+          !cancelled &&
+          !isOwn &&
+          !transcribeAttempted &&
+          autoTranscribeSince !== null &&
+          message.createdAt >= autoTranscribeSince &&
+          activeVoiceSrc
+        ) {
+          void executeVoiceTranscribe(activeVoiceSrc);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message.id, message.contentType, autoTranscribeSince, activeVoiceSrc]);
 
   useEffect(() => {
     setResolvedMediaUrl(message.meta?.mediaUrl);
@@ -499,42 +633,6 @@ export function MessageBubble({
         : (authedDirectSrc || rawDirect);
     const isUploadingMedia = Boolean(meta?.uploading);
 
-    // View Once (sealed capsule; never reveals thumbnail inside chat or gallery)
-    if ((meta?.viewOnce || meta?.isViewOnce) && (message.contentType === "image" || message.contentType === "video")) {
-      const opened = Boolean(meta.viewOnceOpened);
-      const isVid = message.contentType === "video";
-      const label = opened
-        ? t("chat_view_once_opened")
-        : isVid
-          ? t("chat_view_once_video")
-          : t("chat_view_once_photo");
-      return (
-        <button
-          type="button"
-          disabled={opened}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (!opened) setOnceViewerOpen(true);
-          }}
-          className={cn(
-            "flex items-center gap-2.5 rounded-[14px] px-3 py-2 text-start transition",
-            opened ? "opacity-65 cursor-default" : "hover:brightness-95 cursor-pointer",
-            isOwn ? "bg-black/15 text-[var(--bubble-out-text)]" : "bg-[var(--bg-secondary)] text-[var(--text-primary)]"
-          )}
-        >
-          <span
-            className={cn(
-              "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-[11px] font-extrabold",
-              opened ? "border-dashed border-current opacity-65" : "border-current"
-            )}
-          >
-            1
-          </span>
-          <span className={cn("text-[14px] font-medium", opened && "italic")}>{label}</span>
-        </button>
-      );
-    }
-
     // Media still loading/decrypting from encrypted store or authenticated media cache:
     // render thumbnail preview + spinner instead of falling back to plain text.
     if (
@@ -549,11 +647,15 @@ export function MessageBubble({
               isOwn ? "bg-black/15 text-white/85" : "bg-[var(--bg-secondary)] text-[var(--text-secondary)]"
             )}
           >
-            {meta?.thumbUrl && (
+            {(meta?.thumbUrl || meta?.e2ee?.p) && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={meta.thumbUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              <img
+                src={meta.thumbUrl || `data:image/jpeg;base64,${meta.e2ee?.p}`}
+                alt=""
+                className={cn("absolute inset-0 h-full w-full object-cover", !meta.thumbUrl && "scale-110 blur-md")}
+              />
             )}
-            <div className={cn("relative z-10 flex flex-col items-center justify-center gap-1.5", meta?.thumbUrl && "rounded-xl bg-black/45 px-3 py-2 text-white")}>
+            <div className={cn("relative z-10 flex flex-col items-center gap-2", (meta?.thumbUrl || meta?.e2ee?.p) && "rounded-full bg-black/50 p-2.5 text-white")}>
               {isE2eeMedia && e2eeMedia.failed ? (
                 t("media_error_loading_image", undefined, "Error loading image")
               ) : (
@@ -633,6 +735,11 @@ export function MessageBubble({
       );
     }
 
+    // view_once_bubble.dart
+    if (message.contentType === "view_once") {
+      return <ViewOnceBubble message={message} isOwn={isOwn} />;
+    }
+
     // contact_bubble.dart
     if (message.contentType === "contact") {
       return <ContactBubble message={message} isOwn={isOwn} />;
@@ -700,6 +807,19 @@ export function MessageBubble({
     }
 
     if (message.contentType === "gif" && meta?.gifUrl) {
+      if (!isOwn && !externalRevealed && isExternalMediaUrl(meta.gifUrl)) {
+        return (
+          <button
+            type="button"
+            onClick={() => setExternalRevealed(true)}
+            className="flex w-[220px] flex-col items-center gap-1.5 rounded-xl border border-dashed border-[var(--appbar-border)] bg-[var(--bg-secondary)]/80 px-4 py-4 text-center"
+          >
+            <EyeOff className="h-5 w-5 text-[var(--text-secondary)]" />
+            <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">{t("external_media_hidden")}</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">{t("external_media_hidden_hint")}</span>
+          </button>
+        );
+      }
       return (
         <div className="overflow-hidden rounded-xl">
           <img
@@ -712,6 +832,19 @@ export function MessageBubble({
     }
 
     if (message.contentType === "image" && mediaSrc) {
+      if (!isOwn && !isE2eeMedia && !externalRevealed && isExternalMediaUrl(rawDirect)) {
+        return (
+          <button
+            type="button"
+            onClick={() => setExternalRevealed(true)}
+            className="flex w-[220px] flex-col items-center gap-1.5 rounded-xl border border-dashed border-[var(--appbar-border)] bg-[var(--bg-secondary)]/80 px-4 py-4 text-center"
+          >
+            <EyeOff className="h-5 w-5 text-[var(--text-secondary)]" />
+            <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">{t("external_media_hidden")}</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">{t("external_media_hidden_hint")}</span>
+          </button>
+        );
+      }
       const imgUrl = mediaSrc;
       return (
         <div className="space-y-1.5">
@@ -761,6 +894,19 @@ export function MessageBubble({
     }
 
     if (message.contentType === "video" && mediaSrc) {
+      if (!isOwn && !isE2eeMedia && !externalRevealed && isExternalMediaUrl(rawDirect)) {
+        return (
+          <button
+            type="button"
+            onClick={() => setExternalRevealed(true)}
+            className="flex w-[220px] flex-col items-center gap-1.5 rounded-xl border border-dashed border-[var(--appbar-border)] bg-[var(--bg-secondary)]/80 px-4 py-4 text-center"
+          >
+            <EyeOff className="h-5 w-5 text-[var(--text-secondary)]" />
+            <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">{t("external_media_hidden")}</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">{t("external_media_hidden_hint")}</span>
+          </button>
+        );
+      }
       const vidUrl = mediaSrc;
       return (
         <div className="space-y-1.5">
@@ -944,9 +1090,35 @@ export function MessageBubble({
     }
 
     if (message.contentType === "voice_note" || message.contentType === "audio") {
-      // audio_bubble.dart: file name, then the inline player.
+      // audio_bubble.dart: file name, inline player, and voice-note transcription.
+      const handleRequestTranscribe = () => {
+        const consented =
+          typeof window !== "undefined" &&
+          window.localStorage.getItem("indoochat-voice-consent-accepted") === "1";
+        if (consented || autoTranscribeSince !== null) {
+          void executeVoiceTranscribe(mediaSrc);
+        } else {
+          setTranscribeConsentOpen(true);
+        }
+      };
+
+      const handleTranslateTranscript = async () => {
+        if (!transcript) return;
+        try {
+          const res = await translationService.translate(
+            transcript,
+            "auto",
+            preferredTranslateLang,
+            message.id
+          );
+          if (res.translatedText.trim()) setTranscriptTranslation(res.translatedText);
+        } catch {
+          setTranscribeError(t("voice_translate_failed"));
+        }
+      };
+
       return (
-        <div className="w-full min-w-0 max-w-[280px]">
+        <div className="w-full min-w-0 max-w-[280px] space-y-1.5">
           <p className="truncate text-[13px] font-semibold">
             {message.contentType === "audio" && meta?.mediaName ? meta.mediaName : t("chat_preview_voice")}
           </p>
@@ -956,6 +1128,87 @@ export function MessageBubble({
             isOwn={isOwn}
             onLoadError={() => void tryRefreshMediaUrl()}
           />
+
+          {transcript && (
+            <div
+              className={cn(
+                "rounded-[10px] px-2.5 py-2 text-[12.5px] leading-snug",
+                isOwn ? "bg-black/15 text-white" : "bg-[var(--bg-secondary)] text-[var(--text-primary)]"
+              )}
+            >
+              <p className="whitespace-pre-wrap break-words">{transcriptTranslation || transcript}</p>
+              {looksForeign(transcript, preferredTranslateLang) && !transcriptTranslation && (
+                <button
+                  type="button"
+                  onClick={() => void handleTranslateTranscript()}
+                  className={cn(
+                    "mt-1 inline-flex items-center gap-1 text-[11px] font-semibold",
+                    isOwn ? "text-white/90 underline" : "text-[var(--text-link)]"
+                  )}
+                >
+                  <Languages className="h-3 w-3" />
+                  {t("chat_translate")}
+                </button>
+              )}
+            </div>
+          )}
+
+          {transcribeConsentOpen && (
+            <div className="rounded-[12px] border border-[var(--pill-border)] bg-[var(--pill-bg)] p-2.5 text-[11.5px] text-[var(--pill-text)]">
+              <p className="font-semibold">{t("voice_translate_consent_title")}</p>
+              <p className="mt-0.5 opacity-85">{t("voice_translate_consent_body")}</p>
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void executeVoiceTranscribe(mediaSrc)}
+                  className="rounded-full bg-[var(--primary)] px-3 py-1 text-[11px] font-semibold text-white"
+                >
+                  {t("web_transcribe", undefined, "Transcribe")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTranscribeConsentOpen(false)}
+                  className="rounded-full px-2.5 py-1 text-[11px] font-medium hover:bg-black/10"
+                >
+                  {t("common_cancel")}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!transcript && !transcribeConsentOpen && mediaSrc && (
+            <div className="flex items-center justify-between gap-2">
+              {transcribing ? (
+                <span className="inline-flex items-center gap-1 text-[11px] opacity-80">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  {t("web_transcribing", undefined, "Transcribing…")}
+                </span>
+              ) : transcribeError ? (
+                <button
+                  type="button"
+                  onClick={handleRequestTranscribe}
+                  className="inline-flex items-center gap-1 text-[11px] text-rose-400 underline"
+                >
+                  <AlertTriangle className="h-3 w-3" />
+                  {transcribeError}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleRequestTranscribe}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                    isOwn
+                      ? "bg-white/15 text-white hover:bg-white/25"
+                      : "bg-[var(--bg-secondary)] text-[var(--primary)] hover:bg-[var(--chatlist-active)]"
+                  )}
+                >
+                  <Mic className="h-3 w-3" />
+                  {t("web_transcribe", undefined, "Transcribe")}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       );
     }
@@ -1429,25 +1682,6 @@ export function MessageBubble({
           label={t("chat_react")}
         />
       )}
-      {onceViewerOpen && (
-        <OnceViewerModal
-          message={message}
-          onClose={() => {
-            setOnceViewerOpen(false);
-            if (!message.meta?.viewOnceOpened) {
-              void indooDb.messages
-                .update(message.id, { meta: { ...(message.meta ?? { kind: message.contentType }), viewOnceOpened: true } })
-                .catch(() => undefined);
-              if (!isDevLocalSession()) {
-                void apiRequest(
-                  `/chats/${encodeURIComponent(message.conversationId)}/messages/${encodeURIComponent(message.id)}/view-once`,
-                  { method: "POST", body: {} }
-                ).catch(() => undefined);
-              }
-            }
-          }}
-        />
-      )}
       {menuOpen && (
         <MessageActionsSheet
           open={menuOpen}
@@ -1461,7 +1695,7 @@ export function MessageBubble({
           canTranslate={!isOwn && message.contentType === "text" && Boolean(message.decodedText.trim())}
           onReply={() => onReply(message)}
           onEdit={
-            isOwn && !message.isDeleted && message.contentType === "text"
+            isOwn && !message.isDeleted && message.contentType === "text" && message.status >= 0 && Date.now() - message.createdAt < EDIT_WINDOW_MS
               ? () => useChatStore.getState().setEditingMessage(message)
               : undefined
           }

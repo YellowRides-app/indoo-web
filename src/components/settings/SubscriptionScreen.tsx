@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, Globe, Languages, Sparkles } from "lucide-react";
 import { Crown } from "iconsax-react";
 import { apiRequest, isDevLocalSession } from "@/services/apiClient";
 import { getDevSubscription, setDevSubscriptionActive } from "@/services/devLocalData";
 import { useChatStore } from "@/store/useChatStore";
-import { useT } from "@/lib/i18n";
+import { translate, useT } from "@/lib/i18n";
+import { ConfirmDialog } from "@/components/common/Dialogs";
 import { LegalSheet } from "./SupportScreen";
 import { SettingsScaffold, Spinner } from "./ui";
 
@@ -19,11 +20,25 @@ export interface SubscriptionStatus {
   available?: boolean;
   price?: string | null;
   currency?: string | null;
+  /** once | trial | apple | google | cashfree | paypal: where the current plan is managed. */
+  source?: string | null;
+  /** periodEnd is a renewal date, not an end date. */
+  autoRenew?: boolean;
+  /** Sold in the phone app, through its store. */
+  storeAvailable?: boolean;
+  /** India: a monthly UPI or card mandate instead of a single payment. */
+  autopayAvailable?: boolean;
+  /** Cashfree needs an email for a mandate and the account has none. */
+  autopayNeedsEmail?: boolean;
+  /** Outside India: a monthly PayPal subscription instead of a single payment. */
+  paypalAvailable?: boolean;
+  /** Free days that start with the first translation; 0 once used. */
+  trialDays?: number;
 }
 
 const GOLD = "var(--pro-gold, #F59E0B)";
 
-function money(s: SubscriptionStatus, amount?: string): string {
+export function money(s: Pick<SubscriptionStatus, "currency" | "price">, amount?: string): string {
   const symbols: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£", AED: "AED " };
   return `${symbols[s.currency ?? ""] ?? `${s.currency} `}${amount ?? s.price}`;
 }
@@ -37,12 +52,16 @@ const fmt = (n: number) => String(n).replace(/(\d)(?=(\d{3})+$)/g, "$1,");
 
 const remainingOf = (s: SubscriptionStatus) => Math.min(s.charLimit, Math.max(0, s.charLimit - s.charsUsed));
 
+/** A plan that was paid for and has characters left; the free trial is not one. */
+const paidAndUsable = (s: SubscriptionStatus) => s.active && s.source !== "trial" && remainingOf(s) > 0;
+
 interface CashfreeCheckout {
   checkout: (o: { paymentSessionId: string; redirectTarget: "_modal" | "_self" }) => Promise<{
     error?: { message?: string };
     paymentDetails?: unknown;
     redirect?: boolean;
   }>;
+  subscriptionsCheckout: (o: { subsSessionId: string; redirectTarget: string }) => Promise<{ error?: { message?: string } }>;
 }
 type CashfreeFactory = (o: { mode: "sandbox" | "production" }) => CashfreeCheckout;
 
@@ -60,6 +79,17 @@ function loadCashfree(): Promise<CashfreeFactory> {
   });
 }
 
+/** A Cashfree mandate or a PayPal subscription. */
+const verifyAutopay = (subscriptionId: string) =>
+  apiRequest<SubscriptionStatus>("/api/v1/subscription/autopay/verify", { method: "POST", body: { subscriptionId } });
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PAY_TAB = "indoochat-autopay";
+/** The subscription being paid for, so closing or reloading this page does not lose it. */
+const PENDING = "indoochat-autopay-pending";
+const POLL_MS = 5_000;
+const POLL_FOR_MS = 10 * 60_000;
+
 /** SubscriptionScreen (features/subscription/subscription_screen.dart). */
 export function SubscriptionScreen() {
   const t = useT();
@@ -68,6 +98,11 @@ export function SubscriptionScreen() {
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [legal, setLegal] = useState<"tos" | "privacy" | null>(null);
+  const [email, setEmail] = useState("");
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  /** Id of the subscription being paid for in the other tab. */
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const checking = useRef(false);
 
   const load = useCallback(() => {
     setError(false);
@@ -76,11 +111,113 @@ export function SubscriptionScreen() {
       setStatus(getDevSubscription());
       return;
     }
-    apiRequest<SubscriptionStatus>("/api/v1/subscription", { method: "GET" })
-      .then((s) => setStatus(s))
-      .catch(() => setError(true));
+    const read = () => apiRequest<SubscriptionStatus>("/api/v1/subscription", { method: "GET" });
+    const pending = typeof localStorage !== "undefined" ? localStorage.getItem(PENDING) : null;
+    if (typeof localStorage !== "undefined") localStorage.removeItem(PENDING);
+    (pending ? verifyAutopay(pending).catch(read) : read()).then((s) => setStatus(s)).catch(() => setError(true));
   }, []);
   useEffect(load, [load]);
+
+  const stopWaiting = useCallback(() => {
+    if (typeof localStorage !== "undefined") localStorage.removeItem(PENDING);
+    setWaiting(null);
+  }, []);
+
+  const check = useCallback(
+    async (id: string, asked: boolean) => {
+      if (checking.current) return;
+      checking.current = true;
+      try {
+        const s = await verifyAutopay(id);
+        if (paidAndUsable(s)) {
+          stopWaiting();
+          setStatus(s);
+          showToast(translate("plan_payment_done"));
+        } else if (asked) showToast(translate("plan_payment_not_confirmed"));
+      } catch {
+        if (asked) showToast(translate("plan_payment_not_confirmed"));
+      } finally {
+        checking.current = false;
+      }
+    },
+    [showToast, stopWaiting]
+  );
+
+  useEffect(() => {
+    if (!waiting) return;
+    const started = Date.now();
+    const poll = setInterval(() => {
+      if (Date.now() - started > POLL_FOR_MS) {
+        stopWaiting();
+        showToast(translate("plan_payment_not_confirmed"));
+      } else void check(waiting, false);
+    }, POLL_MS);
+    const back = () => document.visibilityState === "visible" && void check(waiting, false);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      clearInterval(poll);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [waiting, check, showToast, stopWaiting]);
+
+  const startAutopay = async () => {
+    const address = email.trim();
+    if (status?.autopayNeedsEmail && !EMAIL.test(address)) {
+      showToast(t("web_plan_email_invalid"));
+      return;
+    }
+    setBusy(true);
+    const tab = window.open("", PAY_TAB);
+    try {
+      const d = await apiRequest<{ subscriptionId: string; subscriptionSessionId: string; environment?: string }>("/api/v1/subscription/autopay", {
+        method: "POST",
+        body: address ? { email: address } : {},
+      });
+      const Cashfree = await loadCashfree();
+      const cf = Cashfree({ mode: d.environment === "production" ? "production" : "sandbox" });
+      localStorage.setItem(PENDING, d.subscriptionId);
+      const result = await cf.subscriptionsCheckout({ subsSessionId: d.subscriptionSessionId, redirectTarget: tab ? PAY_TAB : "_self" });
+      if (result.error) throw new Error(result.error.message);
+      setWaiting(d.subscriptionId);
+    } catch {
+      tab?.close();
+      localStorage.removeItem(PENDING);
+      showToast(t("plan_payment_start_failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startPayPal = async () => {
+    setBusy(true);
+    // Opened during the click, or the browser blocks it. Blocked anyway: pay in this tab.
+    const tab = window.open("", PAY_TAB);
+    try {
+      const d = await apiRequest<{ subscriptionId: string; approveUrl: string }>("/api/v1/subscription/paypal", { method: "POST", body: {} });
+      localStorage.setItem(PENDING, d.subscriptionId);
+      (tab ?? window).location.href = d.approveUrl;
+      setWaiting(d.subscriptionId);
+    } catch {
+      tab?.close();
+      localStorage.removeItem(PENDING);
+      showToast(t("plan_payment_start_failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelAutopay = async () => {
+    setConfirmCancel(false);
+    setBusy(true);
+    try {
+      setStatus(await apiRequest<SubscriptionStatus>("/api/v1/subscription/autopay/cancel", { method: "POST", body: {} }));
+      showToast(t("plan_autopay_cancelled"));
+    } catch {
+      showToast(t("community_action_failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const buy = async () => {
     if (isDevLocalSession()) {
@@ -101,14 +238,15 @@ export function SubscriptionScreen() {
       const cf = Cashfree({ mode: d.environment === "production" ? "production" : "sandbox" });
       const result = await cf.checkout({ paymentSessionId: d.paymentSessionId, redirectTarget: "_modal" });
       if (result.error) {
-        showToast(result.error.message || "Payment cancelled");
+        showToast(result.error.message || t("plan_payment_cancelled"));
         setBusy(false);
         return;
       }
       try {
-        await apiRequest("/api/v1/subscription/verify", { method: "POST", body: { orderId: d.orderId } });
+        const s = await apiRequest<SubscriptionStatus>("/api/v1/subscription/verify", { method: "POST", body: { orderId: d.orderId } });
         load();
-        showToast(t("plan_payment_done"));
+        // A plan is only sold when none has characters left, so this is true only if the order was paid.
+        showToast(paidAndUsable(s) ? t("plan_payment_done") : t("plan_payment_not_confirmed"));
       } catch {
         showToast(t("plan_payment_activating"));
       } finally {
@@ -138,14 +276,56 @@ export function SubscriptionScreen() {
 
   const s = status;
   const remaining = remainingOf(s);
-  const daysLeft = s.periodEnd ? Math.min(9999, Math.max(0, Math.floor((new Date(s.periodEnd).getTime() - Date.now()) / 86_400_000))) : null;
-  const locked = s.active && remaining > 0;
-  const until = s.periodEnd ? new Date(s.periodEnd).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+  const trial = s.active && s.source === "trial";
+  const daysLeft = s.periodEnd ? Math.min(9999, Math.max(0, Math[trial ? "ceil" : "floor"]((new Date(s.periodEnd).getTime() - Date.now()) / 86_400_000))) : null;
+  const locked = paidAndUsable(s);
+  const date = s.periodEnd ? new Date(s.periodEnd).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+  const managed = s.active && (!!s.autoRenew || s.source === "apple" || s.source === "google");
+  const autopay = !!s.autopayAvailable;
+  const paypal = !!s.paypalAvailable;
+  /** Renewed by us, so it is cancelled here and not in a store. */
+  const ours = s.source === "cashfree" || s.source === "paypal";
+  const price = s.price ? money(s) : "";
+  const askEmail = !managed && !locked && autopay && !!s.autopayNeedsEmail;
+
+  const action = managed
+    ? ours
+      ? { label: t("plan_cancel_autopay"), run: () => setConfirmCancel(true), danger: true }
+      : null
+    : locked
+      ? { label: date ? t("plan_active_until", { date }) : t("plan_active"), disabled: true }
+      : autopay
+        ? { label: t("web_plan_autopay", { price }), run: startAutopay }
+        : paypal
+          ? { label: t("web_plan_paypal", { price }), run: startPayPal }
+          : s.available
+            ? { label: s.active && !trial ? t("plan_renew", { price }) : t("plan_subscribe", { price }), run: buy }
+            : null;
+
+  const note = managed
+    ? [
+        s.autoRenew && remaining === 0 ? t("plan_chars_return", { date }) : !s.autoRenew ? t("plan_active_until", { date }) : "",
+        ours ? "" : t("plan_manage_elsewhere"),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : locked
+      ? t("plan_renew_later")
+      : autopay
+        ? t("web_plan_autopay_note", { price })
+        : paypal
+          ? t("web_plan_paypal_note", { price })
+          : s.available
+            ? t("plan_secure_payment")
+            : "";
+
   const features: Array<{ icon: typeof Languages; title: string; sub: string }> = [
     { icon: Languages, title: t("plan_feature_chars"), sub: t("plan_feature_chars_desc") },
     { icon: Globe, title: t("plan_feature_langs"), sub: t("plan_feature_langs_desc") },
     { icon: Sparkles, title: t("plan_feature_auto"), sub: t("plan_feature_auto_desc") },
-    { icon: CalendarDays, title: t("plan_feature_cancel"), sub: t("plan_feature_cancel_desc") },
+    autopay || paypal || managed || !s.available
+      ? { icon: CalendarDays, title: t("plan_feature_cancel"), sub: t("plan_feature_cancel_desc") }
+      : { icon: CalendarDays, title: t("plan_feature_no_debit"), sub: t("plan_feature_no_debit_desc") },
   ];
 
   return (
@@ -164,7 +344,7 @@ export function SubscriptionScreen() {
               <div className="flex items-center gap-2">
                 <Crown size={18} color={GOLD} variant="Bold" />
                 <span className="text-[14px] font-bold" style={{ color: GOLD }}>
-                  {s.active ? t("plan_premium_active") : "IndooChat Premium"}
+                  {trial ? t("plan_trial_active") : s.active ? t("plan_premium_active") : "IndooChat Premium"}
                 </span>
               </div>
 
@@ -182,12 +362,19 @@ export function SubscriptionScreen() {
                     />
                   </div>
                   {daysLeft != null && (
-                    <p className="mt-2.5 text-[14px] text-white/75">{t("plan_days_left", { days: daysLeft })}</p>
+                    <p className="mt-2.5 text-[14px] text-white/75">
+                      {s.autoRenew ? t("plan_renews_on", { date }) : t("plan_days_left", { days: daysLeft })}
+                    </p>
                   )}
                 </div>
               ) : (
                 <div className="mt-2.5">
                   <p className="text-[20px] font-extrabold leading-[1.25] text-white">{t("plan_tagline")}</p>
+                  {!!s.trialDays && (
+                    <p className="mt-1.5 text-[14px] font-semibold" style={{ color: GOLD }}>
+                      {t("plan_trial_offer", { days: s.trialDays })}
+                    </p>
+                  )}
                   {s.available ? (
                     <div className="mt-3">
                       <div className="flex flex-wrap items-end gap-2">
@@ -197,7 +384,9 @@ export function SubscriptionScreen() {
                       <p className="mt-1 text-[13px] text-white/75">{t("plan_per_day", { price: perDay(s) })}</p>
                     </div>
                   ) : (
-                    <p className="mt-3 text-[15px] text-white/75">{t("plan_coming_soon")}</p>
+                    <p className="mt-3 text-[15px] text-white/75">
+                      {t(s.storeAvailable ? "web_plan_phone_only" : "plan_coming_soon")}
+                    </p>
                   )}
                 </div>
               )}
@@ -231,66 +420,107 @@ export function SubscriptionScreen() {
           </div>
         </div>
 
-        {s.available && (
+        {(action || note || waiting) && (
           <div className="shrink-0 border-t border-[var(--appbar-border)] bg-[var(--bg-primary)] px-4 py-2.5">
             <div className="mx-auto flex max-w-[720px] flex-col items-center">
-              <button
-                type="button"
-                disabled={busy || locked}
-                onClick={buy}
-                className="indoo-pressable flex h-[46px] w-full items-center justify-center rounded-full bg-[var(--primary)] text-[15px] font-bold text-white disabled:opacity-50"
-              >
-                {busy ? (
-                  <Spinner size={20} color="#FFFFFF" />
-                ) : locked ? (
-                  until ? (
-                    t("plan_active_until", { date: until })
-                  ) : (
-                    t("plan_active")
-                  )
-                ) : s.active ? (
-                  t("plan_renew", { price: money(s) })
-                ) : (
-                  t("plan_subscribe", { price: money(s) })
-                )}
-              </button>
-              <p className="mt-2 text-center text-[12px] text-[color-mix(in_srgb,var(--text-secondary)_70%,transparent)]">
-                {locked ? t("plan_renew_later") : t("plan_auto_renew_note", { price: money(s) })}
-              </p>
-              {!s.active && (
-                <div className="mt-1 flex flex-wrap items-center justify-center gap-4">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      load();
-                      showToast(t("plan_restore_none"));
-                    }}
-                    className="text-[12px] font-semibold text-[var(--primary)] hover:underline disabled:opacity-50"
-                  >
-                    {t("plan_restore")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLegal("tos")}
-                    className="text-[12px] font-semibold text-[var(--primary)] hover:underline"
-                  >
-                    {t("onboarding_legal_tos")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLegal("privacy")}
-                    className="text-[12px] font-semibold text-[var(--primary)] hover:underline"
-                  >
-                    {t("onboarding_legal_privacy")}
-                  </button>
-                </div>
+              {waiting ? (
+                <>
+                  <p role="status" className="mb-2 text-center text-[13px] text-[var(--text-primary)]">
+                    {t("web_plan_waiting")}
+                  </p>
+                  <div className="flex w-full gap-3">
+                    <button
+                      type="button"
+                      onClick={stopWaiting}
+                      className="h-[44px] flex-1 rounded-full bg-[var(--bg-secondary)] text-[14px] font-semibold text-[var(--text-primary)]"
+                    >
+                      {t("legal_close")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void check(waiting, true)}
+                      className="indoo-pressable h-[44px] flex-1 rounded-full bg-[var(--primary)] text-[14px] font-bold text-white"
+                    >
+                      {t("web_plan_check")}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {askEmail && (
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder={t("web_plan_email")}
+                      aria-label={t("web_plan_email")}
+                      className="mb-2.5 h-[44px] w-full rounded-[14px] border border-[var(--appbar-border)] bg-transparent px-4 text-[14px] text-[var(--text-primary)] outline-none focus:border-[var(--primary)]"
+                    />
+                  )}
+                  {action && (
+                    <button
+                      type="button"
+                      disabled={busy || action.disabled}
+                      onClick={action.run}
+                      className={`indoo-pressable flex h-[46px] w-full items-center justify-center rounded-full text-[15px] font-bold text-white disabled:opacity-50 ${
+                        action.danger ? "bg-[var(--error)]" : "bg-[var(--primary)]"
+                      }`}
+                    >
+                      {busy ? <Spinner size={20} color="#FFFFFF" /> : action.label}
+                    </button>
+                  )}
+                  {note && (
+                    <p className="mt-2 text-center text-[12px] text-[color-mix(in_srgb,var(--text-secondary)_70%,transparent)]">
+                      {note}
+                    </p>
+                  )}
+                  {!s.active && (
+                    <div className="mt-1 flex flex-wrap items-center justify-center gap-4">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          load();
+                          showToast(t("plan_restore_none"));
+                        }}
+                        className="text-[12px] font-semibold text-[var(--primary)] hover:underline disabled:opacity-50"
+                      >
+                        {t("plan_restore")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLegal("tos")}
+                        className="text-[12px] font-semibold text-[var(--primary)] hover:underline"
+                      >
+                        {t("onboarding_legal_tos")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLegal("privacy")}
+                        className="text-[12px] font-semibold text-[var(--primary)] hover:underline"
+                      >
+                        {t("onboarding_legal_privacy")}
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
         )}
       </div>
       <LegalSheet type={legal} onClose={() => setLegal(null)} />
+      <ConfirmDialog
+        open={confirmCancel}
+        title={t("plan_cancel_autopay")}
+        message={t("plan_cancel_autopay_confirm", { date })}
+        confirmLabel={t("plan_cancel_autopay")}
+        cancelLabel={t("profile_go_back")}
+        destructive
+        onConfirm={cancelAutopay}
+        onCancel={() => setConfirmCancel(false)}
+      />
     </SettingsScaffold>
   );
 }

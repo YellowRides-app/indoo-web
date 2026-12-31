@@ -308,7 +308,9 @@ export function MessageActionsSheet(p: MessageActionsSheetProps) {
           {p.onInfo && isOwn && (
             <MenuItem icon={<InfoCircle size={16} color="currentColor" />} label={t("chat_action_info")} onClick={act(p.onInfo)} />
           )}
-          <MenuItem icon={<Forward size={16} color="currentColor" />} label={t("chat_action_forward")} onClick={act(p.onForward)} />
+          {message.contentType !== "view_once" && (
+            <MenuItem icon={<Forward size={16} color="currentColor" />} label={t("chat_action_forward")} onClick={act(p.onForward)} />
+          )}
           {p.onPin && !message.isDeleted && (
             <MenuItem
               icon={<Pin className="h-4 w-4" />}

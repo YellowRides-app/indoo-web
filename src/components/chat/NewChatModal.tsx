@@ -450,6 +450,7 @@ export function NewChatModal() {
           <div
             role="dialog"
             aria-modal="true"
+            aria-label={sheet === "contact" ? t("contacts_new_contact") : t("chat_list_new_group")}
             onClick={(e) => e.stopPropagation()}
             className="max-h-[85dvh] w-full max-w-[480px] overflow-y-auto rounded-[24px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-5 shadow-[var(--shadow-modal)]"
           >

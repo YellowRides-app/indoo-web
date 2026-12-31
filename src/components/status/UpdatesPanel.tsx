@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- blob: and gateway media URLs, not optimisable by next/image */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Add, Camera, CloseCircle, Edit2, SearchNormal1, User } from "iconsax-react";
+import { Add, ArrowDown2, ArrowUp2, Camera, CloseCircle, Edit2, EyeSlash, SearchNormal1, User } from "iconsax-react";
 import { Loader2, X } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
@@ -41,6 +41,7 @@ export function UpdatesPanel() {
   const [seenOwn, setSeenOwn] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [muted, setMuted] = useState<string[]>([]);
+  const [showHidden, setShowHidden] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [viewer, setViewer] = useState<{ users: ViewerUser[]; index: number } | null>(null);
@@ -159,7 +160,7 @@ export function UpdatesPanel() {
               className="min-w-0 flex-1 bg-transparent text-[15px] font-medium text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)]"
             />
             {query && (
-              <button type="button" onClick={() => setQuery("")}>
+              <button aria-label={t("web_a11y_clear_search", undefined, "Clear search")} type="button" onClick={() => setQuery("")}>
                 <CloseCircle size={18} variant="Bold" color="var(--text-secondary)" />
               </button>
             )}
@@ -170,7 +171,7 @@ export function UpdatesPanel() {
           </span>
         )}
         {searching ? (
-          <button type="button" onClick={closeSearch} className={roundBtn}>
+          <button aria-label={t("web_a11y_close_search", undefined, "Close search")} type="button" onClick={closeSearch} className={roundBtn}>
             <X className="h-[18px] w-[18px]" />
           </button>
         ) : (
@@ -226,6 +227,7 @@ export function UpdatesPanel() {
                 e.stopPropagation();
                 galleryRef.current?.click();
               }}
+              aria-label={t("web_a11y_add_status", undefined, "Add status")}
               className="relative h-[56px] w-[56px] shrink-0"
             >
               <MyStatusAvatar
@@ -251,6 +253,7 @@ export function UpdatesPanel() {
                 e.stopPropagation();
                 setTextOpen(true);
               }}
+              aria-label={t("web_a11y_text_status", undefined, "Text status")}
               className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-[var(--badge-primary-bg)]"
             >
               <Edit2 size={18} color="var(--primary)" />
@@ -287,21 +290,49 @@ export function UpdatesPanel() {
           </>
         )}
         {mutedUsers.length > 0 && (
-          <>
-            <SectionTitle className="pt-6">{t("status_muted_updates")}</SectionTitle>
-            {mutedUsers.map((u) => (
-              <StatusTile
-                key={u.userId}
-                user={u}
-                isViewed
-                subtitle={t("web_updates_muted_hint", undefined, "Muted · tap to unmute")}
-                onClick={() => {
-                  toggleMute(u.userId);
-                  showToast(`${u.displayName} unmuted`);
-                }}
-              />
-            ))}
-          </>
+          <div className="pt-4">
+            <button
+              type="button"
+              onClick={() => setShowHidden((v) => !v)}
+              className="indoo-pressable flex w-full items-center justify-between px-4 py-2 text-start hover:bg-[var(--chatlist-active)]"
+            >
+              <span className="flex items-center gap-2 text-[12px] font-semibold text-[var(--text-secondary)]">
+                <EyeSlash size={15} color="currentColor" />
+                {`${t("status_menu_hidden_updates")} (${mutedUsers.length})`}
+              </span>
+              {showHidden ? (
+                <ArrowUp2 size={16} color="var(--text-secondary)" />
+              ) : (
+                <ArrowDown2 size={16} color="var(--text-secondary)" />
+              )}
+            </button>
+            {showHidden &&
+              mutedUsers.map((u) => (
+                <div key={u.userId} className="flex items-center">
+                  <div className="min-w-0 flex-1">
+                    <StatusTile
+                      user={u}
+                      isViewed
+                      subtitle={statusTimeLabel(latestAt(u))}
+                      onClick={() => {
+                        toggleMute(u.userId);
+                        showToast(t("status_menu_unhidden_done", { name: u.displayName }));
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleMute(u.userId);
+                      showToast(t("status_menu_unhidden_done", { name: u.displayName }));
+                    }}
+                    className="me-4 shrink-0 rounded-full px-3 py-1 text-[12.5px] font-semibold text-[var(--primary)] hover:bg-[var(--badge-primary-bg)]"
+                  >
+                    {t("status_menu_unhide")}
+                  </button>
+                </div>
+              ))}
+          </div>
         )}
         <div className="h-6" />
       </div>

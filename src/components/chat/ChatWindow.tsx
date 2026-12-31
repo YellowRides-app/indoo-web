@@ -8,11 +8,6 @@ import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowDown,
   ArrowLeft,
-  BellOff,
-  CheckSquare,
-  Heart,
-  Images,
-  Palette,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -22,10 +17,10 @@ import {
   MoreVertical,
   Phone,
   Pin,
+  RefreshCw,
   Search as SearchIcon,
+  ShieldCheck,
   Star,
-  Unlock,
-  UserPlus,
   Video,
   X,
 } from "lucide-react";
@@ -34,6 +29,7 @@ import { indooDb, type LocalMessage } from "@/db/indooDb";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useChatStore } from "@/store/useChatStore";
 import { chatService } from "@/services/chatService";
+import { REVOKE_WINDOW_MS } from "@/services/messageControl";
 import { startOneToOneCall } from "@/components/calls/callApi";
 import { startGroupCall } from "@/components/calls/groupCallController";
 import { useChatCallLog } from "@/components/chat/useChatCallLog";
@@ -48,7 +44,6 @@ import { cn } from "@/lib/utils";
 import { useAnimationPrefs } from "@/components/settings/animationPrefs";
 import { SceneWallpaperCanvas, type WallpaperSceneId } from "@/components/settings/SceneWallpaper";
 import {
-  formatPhoneDisplay,
   getAutoSaveToDevicePref,
   persistSavedContact,
   saveContactEverywhere,
@@ -64,11 +59,13 @@ import { ChatInfoDrawer } from "@/components/chat/ChatInfoDrawer";
 import { MessageInfoModal } from "@/components/chat/MessageInfoModal";
 import { TranslationHubSheet } from "@/components/chat/TranslationHubSheet";
 import { ReportModal, type ReportTarget } from "@/components/chat/ReportModal";
+import { SafetyNumberDialog } from "@/components/chat/info/SafetyNumberDialog";
 import {
+  AddToListSheet,
   ChatLockDialog,
   ClearChatDialog,
+  DisappearingSheet,
   MuteSheet,
-  toggleFavourite,
 } from "@/components/chat/info/infoActions";
 import type { InfoRoute } from "@/components/chat/info/routes";
 import { chatWallpaperStyle, argbToCss } from "@/components/settings/chatTheme";
@@ -144,17 +141,14 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   const [translationHubOpen, setTranslationHubOpen] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [dropActive, setDropActive] = useState(false);
-  const [menuSheet, setMenuSheet] = useState<"mute" | "lock" | null>(null);
+  const [menuSheet, setMenuSheet] = useState<"mute" | "disappear" | "lock" | "list" | null>(null);
+  const [safetyOpen, setSafetyOpen] = useState(false);
   const [saveContactOpen, setSaveContactOpen] = useState(false);
   const [saveContactName, setSaveContactName] = useState("");
   const [saveContactPhone, setSaveContactPhone] = useState("");
   const [saveContactToDevice, setSaveContactToDevice] = useState(() => getAutoSaveToDevicePref());
   const [savingContact, setSavingContact] = useState(false);
   const [infoRoute, setInfoRoute] = useState<InfoRoute | null>(null);
-  const openInfoAt = (r: InfoRoute) => {
-    setInfoRoute(r);
-    setInfoPanelOpen(true);
-  };
   const [groupSendLock, setGroupSendLock] = useState<"none" | "adminsOnly" | "notParticipant">("none");
   const [unlockedThisView, setUnlockedThisView] = useState(false);
 
@@ -212,6 +206,27 @@ export function ChatWindow({ chatId }: { chatId: string }) {
     if (callLines.length === 0) return readable;
     return [...readable, ...callLines].sort((a, b) => a.createdAt - b.createdAt);
   }, [allMessages, callLines]);
+
+  const failedMessages = useMemo(
+    () =>
+      visibleMessages.filter(
+        (m) => (m.senderId === user?.userId || m.senderId === "me") && m.status === -2
+      ),
+    [visibleMessages, user?.userId]
+  );
+  const [retryingAll, setRetryingAll] = useState(false);
+
+  const handleRetryAll = async () => {
+    if (retryingAll || failedMessages.length === 0) return;
+    setRetryingAll(true);
+    try {
+      for (const m of failedMessages) {
+        await chatService.retryFailedMessage(m).catch(() => false);
+      }
+    } finally {
+      setRetryingAll(false);
+    }
+  };
 
   const pinnedMessage = useMemo(() => {
     let best: LocalMessage | null = null;
@@ -273,6 +288,9 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   }, [visibleMessages, chatId, t]);
 
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const stopHoldRef = useRef<() => void>(() => {});
+  /** Set while a jump to one message runs, so the clearing re-render does not go to the bottom. */
+  const jumpingRef = useRef(false);
   const rowVirtualizer = useVirtualizer({
     count: feedItems.length,
     getScrollElement: () => parentRef.current,
@@ -282,6 +300,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
 
   const scrollToMessage = (msgId: string) => {
     const idx = feedItems.findIndex((item) => item.type === "msg" && item.message.id === msgId);
+    stopHoldRef.current();
     if (idx >= 0) rowVirtualizer.scrollToIndex(idx, { align: "center", behavior: "smooth" });
   };
 
@@ -344,7 +363,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
 
   useEffect(() => {
     if (!chat) return;
-    chatService.syncMessages(chatId, chat.kind).then((synced) => {
+    chatService.syncMessages(chatId, chat.kind, true).then((synced) => {
       markVisibleUnreadAsRead(synced);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -370,13 +389,36 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   useEffect(() => {
     if (pendingJumpMessageId && feedItems.some((item) => item.type === "msg" && item.message.id === pendingJumpMessageId)) {
       const id = pendingJumpMessageId;
+      jumpingRef.current = true;
       setPendingJumpMessageId(null);
       requestAnimationFrame(() => jumpAndFlash(id));
       return;
     }
-    if (feedItems.length > 0 && !inChatQuery && !pendingJumpMessageId) {
-      rowVirtualizer.scrollToIndex(feedItems.length - 1, { align: "end" });
+    if (feedItems.length === 0 || inChatQuery || pendingJumpMessageId) return;
+    if (jumpingRef.current) {
+      jumpingRef.current = false;
+      return;
     }
+    rowVirtualizer.scrollToIndex(feedItems.length - 1, { align: "end" });
+    // Row heights are estimates until measured, so the first jump can stop short of the
+    // newest message. Hold the bottom until they settle, or until the user takes over.
+    const el = parentRef.current;
+    if (!el) return;
+    const until = performance.now() + 600;
+    let frame = 0;
+    const stop = () => cancelAnimationFrame(frame);
+    const hold = () => {
+      el.scrollTop = el.scrollHeight;
+      if (performance.now() < until) frame = requestAnimationFrame(hold);
+    };
+    frame = requestAnimationFrame(hold);
+    stopHoldRef.current = stop;
+    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    inputs.forEach((n) => el.addEventListener(n, stop, { passive: true }));
+    return () => {
+      stop();
+      inputs.forEach((n) => el.removeEventListener(n, stop));
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastMsgId, feedItems.length, inChatQuery, pendingJumpMessageId]);
 
@@ -485,6 +527,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   const isTyping = typerIds.length > 0;
   const selectedMessages = visibleMessages.filter((m) => selectedMessageIds.includes(m.id));
   const hasSelection = selectedMessages.length > 0;
+  const canForward = hasSelection && selectedMessages.every((m) => m.contentType !== "view_once");
 
   // Groups: POST /group-calls (joins the call already running there); 1:1: POST /calls.
   const startCall = (callType: "VOICE" | "VIDEO") => {
@@ -507,16 +550,27 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   const deleteSelected = async (deleteFor: "me" | "everyone" = "me") => {
     const targets = deleteTargets ?? selectedMessages;
     setDeleteTargets(null);
-    for (const m of targets) {
-      await chatService.deleteMessage(chatId, m.id, deleteFor);
+    try {
+      for (const m of targets) await chatService.deleteMessage(chatId, m.id, deleteFor);
+    } catch {
+      showToast(t("status_could_not_send_try_again"));
     }
     if (selectionMode) exitSelection();
   };
+  const refreshEncryption = () => {
+    try {
+      wsClient.send({ type: "sender_key_request", conversationId: chatId });
+      showToast(t("chat_encryption_session_refreshed"));
+    } catch (e) {
+      showToast(t("chat_failed_to_refresh_session_e", { e: String(e) }));
+    }
+  };
+
   const deleteCount = deleteTargets?.length ?? 0;
   // "Delete for everyone" only for my own, not-yet-deleted messages (like the phone).
   const canDeleteForEveryone =
     deleteCount > 0 &&
-    (deleteTargets ?? []).every((m) => (m.senderId === user?.userId || m.senderId === "me") && !m.isDeleted && m.status >= 0);
+    (deleteTargets ?? []).every((m) => (m.senderId === user?.userId || m.senderId === "me") && !m.isDeleted && m.status >= 0 && Date.now() - m.createdAt < REVOKE_WINDOW_MS);
 
   const lastMessage = visibleMessages[visibleMessages.length - 1];
   const lastIncomingMessage =
@@ -535,7 +589,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
     </span>
   ) : isGroup ? (
     (chat.memberCount ?? 0) > 0 ? t("chat_membercount_members", { memberCount: chat.memberCount ?? 0 }) : null
-  ) : chat.kind === "direct" ? (
+  ) : chat.isPeerDeleted ? null : chat.kind === "direct" ? (
     <PresenceSubtitle peerUserId={chat.peerUserId} />
   ) : (
     chat.subtitle || null
@@ -597,11 +651,11 @@ export function ChatWindow({ chatId }: { chatId: string }) {
             <button
               type="button"
               title={t("chat_action_forward")}
-              disabled={!hasSelection}
+              disabled={!canForward}
               onClick={() => setForwardMessages(selectedMessages)}
               className={appBarIconBtn}
             >
-              <ForwardIcon size={22} color={hasSelection ? "var(--appbar-icons)" : "var(--text-tertiary)"} />
+              <ForwardIcon size={22} color={canForward ? "var(--appbar-icons)" : "var(--text-tertiary)"} />
             </button>
             <button
               type="button"
@@ -635,10 +689,10 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                     length: searchMatches.length,
                   })}
                 </span>
-                <button type="button" onClick={() => navigateMatch(-1)} className={appBarIconBtn}>
+                <button aria-label={t("web_media_previous", undefined, "Previous")} type="button" onClick={() => navigateMatch(-1)} className={appBarIconBtn}>
                   <ChevronUp className="h-6 w-6" />
                 </button>
-                <button type="button" onClick={() => navigateMatch(1)} className={appBarIconBtn}>
+                <button aria-label={t("web_media_next", undefined, "Next")} type="button" onClick={() => navigateMatch(1)} className={appBarIconBtn}>
                   <ChevronDown className="h-6 w-6" />
                 </button>
               </>
@@ -650,6 +704,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                   setInChatQuery("");
                   setHighlightedId(null);
                 }}
+                aria-label={t("web_a11y_clear_search", undefined, "Clear search")}
                 className={appBarIconBtn}
               >
                 <X className="h-5 w-5" />
@@ -673,7 +728,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                 {subtitle && <p className="truncate text-[12px] text-[var(--text-secondary)]">{subtitle}</p>}
               </div>
             </button>
-            {(isGroup || (chat.kind === "direct" && chat.peerUserId)) && (
+            {(isGroup || (chat.kind === "direct" && chat.peerUserId && !chat.isPeerDeleted)) && (
               <>
                 <button type="button" onClick={() => startCall("VIDEO")} title={t("calls_action_video_call")} className={appBarIconBtn}>
                   <Video className="h-[22px] w-[22px]" />
@@ -693,57 +748,27 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                 <DropdownMenu.Content
                   align="end"
                   sideOffset={4}
-                  className="z-50 min-w-[210px] rounded-[12px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-1 text-[15px] text-[var(--text-primary)] shadow-[var(--shadow-modal)]"
+                  className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[210px] overflow-y-auto rounded-[12px] border border-[var(--appbar-border)] bg-[var(--bg-primary)] p-1 text-[15px] text-[var(--text-primary)] shadow-[var(--shadow-modal)]"
                 >
                   <DropdownMenu.Item onSelect={() => setSearchOpen(true)} className={menuItem}>
                     <SearchIcon className="h-[18px] w-[18px]" />
                     {t("chat_action_search")}
                   </DropdownMenu.Item>
-                  {/* Web: the rest of the spec's ⋮ items (the phone keeps them in chat info). */}
-                  <DropdownMenu.Item onSelect={() => openInfoAt({ name: "media" })} className={menuItem}>
-                    <Images className="h-[18px] w-[18px]" />
-                    {t("group_media_links_docs")}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => setSelectionMode(true)} className={menuItem}>
-                    <CheckSquare className="h-[18px] w-[18px]" />
-                    {t("chat_selection_select")}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => setMenuSheet("mute")} className={menuItem}>
-                    <BellOff className="h-[18px] w-[18px]" />
-                    {chat.isMuted ? t("mute_unmute") : t("chat_action_mute")}
-                  </DropdownMenu.Item>
                   <DropdownMenu.Item onSelect={() => setTranslationHubOpen(true)} className={menuItem}>
                     <Languages className="h-[18px] w-[18px]" />
                     {t("translation_hub_title")}
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => openInfoAt({ name: "theme" })} className={menuItem}>
-                    <Palette className="h-[18px] w-[18px]" />
-                    {t("group_chat_theme")}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => setMenuSheet("lock")} className={menuItem}>
-                    {isLockedChat ? <Unlock className="h-[18px] w-[18px]" /> : <Lock className="h-[18px] w-[18px]" />}
-                    {isLockedChat ? t("web_chat_action_unlock", undefined, "Unlock chat") : t("chat_action_lock")}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item onSelect={() => void toggleFavourite(t, chat)} className={menuItem}>
-                    <Heart className="h-[18px] w-[18px]" />
-                    {chat.isFavourite ? t("fav_remove_row") : t("group_add_to_favourites")}
+                  <DropdownMenu.Item onSelect={refreshEncryption} className={menuItem}>
+                    <RefreshCw className="h-[18px] w-[18px]" />
+                    {t("chat_refresh_encryption")}
                   </DropdownMenu.Item>
                   {chat.kind === "direct" && chat.peerUserId && (
-                    <DropdownMenu.Item
-                      onSelect={async () => {
-                        const existing = await indooDb.contacts.get(chat.peerUserId!);
-                        const fallbackPhone = existing?.phone || (/\d{7,}/.test(chat.title) ? chat.title : "");
-                        setSaveContactName(existing?.displayName || chat.title);
-                        setSaveContactPhone(fallbackPhone ? formatPhoneDisplay(fallbackPhone) : "");
-                        setSaveContactOpen(true);
-                      }}
-                      className={menuItem}
-                    >
-                      <UserPlus className="h-[18px] w-[18px]" />
-                      {t("contacts_save_contact", undefined, "Save contact")}
+                    <DropdownMenu.Item onSelect={() => setSafetyOpen(true)} className={menuItem}>
+                      <ShieldCheck className="h-[18px] w-[18px]" />
+                      {t("chat_verify_safety_number")}
                     </DropdownMenu.Item>
                   )}
-                  <DropdownMenu.Item onSelect={() => setClearOpen(true)} className={menuItem}>
+                  <DropdownMenu.Item onSelect={() => setClearOpen(true)} className={cn(menuItem, "text-[#FF3B30]")}>
                     <Eraser className="h-[18px] w-[18px]" />
                     {t("chat_clear_chat")}
                   </DropdownMenu.Item>
@@ -909,6 +934,11 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                           title: t("chat_message"),
                           senderId: m.senderId !== user?.userId ? m.senderId : undefined,
                           evidenceText: m.decodedText || undefined,
+                          evidenceMediaId: m.meta?.mediaId,
+                          evidencePreviewUrl:
+                            m.meta?.thumbUrl ||
+                            (m.contentType === "image" ? m.meta?.mediaUrl : undefined) ||
+                            (m.meta?.e2ee?.p ? `data:image/jpeg;base64,${m.meta.e2ee.p}` : undefined),
                         })
                       }
                       onPreviewImage={(url, m, albumIndex) => {
@@ -955,12 +985,29 @@ export function ChatWindow({ chatId }: { chatId: string }) {
         )}
       </div>
 
+      {/* Retry All bar above composer when failed messages exist (retry_all_bar.dart) */}
+      {!selectionMode && failedMessages.length > 0 && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-rose-500/20 bg-rose-500/10 px-4 py-2 text-[13px]">
+          <span className="font-semibold text-rose-600 dark:text-rose-400">
+            {t("chat_not_sent_count", { count: failedMessages.length })}
+          </span>
+          <button
+            type="button"
+            disabled={retryingAll}
+            onClick={() => void handleRetryAll()}
+            className="indoo-pressable rounded-full bg-rose-600 px-3.5 py-1 text-[12px] font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+          >
+            {retryingAll ? "..." : t("chat_retry_all")}
+          </button>
+        </div>
+      )}
+
       {/* Composer, or the selection bottom bar (_SelectionBottomBar) */}
       {selectionMode ? (
         <div className="flex flex-wrap shrink-0 items-center justify-end gap-2 border-t border-[var(--appbar-border)] bg-[color-mix(in_srgb,var(--appbar-bg)_95%,transparent)] px-3 sm:px-4 py-2.5 backdrop-blur-md">
           <button
             type="button"
-            disabled={!hasSelection}
+            disabled={!canForward}
             onClick={() => setForwardMessages(selectedMessages)}
             className="flex h-9 items-center justify-center gap-2 rounded-full border border-[var(--appbar-border)] px-4 text-[13.5px] font-medium text-[var(--primary)] transition hover:bg-[var(--chatlist-active)] disabled:opacity-40"
           >
@@ -986,6 +1033,8 @@ export function ChatWindow({ chatId }: { chatId: string }) {
           lockReason={
             chat.isOfficial
               ? t("official_only_indoochat_can_send")
+              : chat.isPeerDeleted
+              ? t("chat_account_deleted")
               : chat.kind === "channel" && !chat.isAdmin
                 ? t("chat_only_admins_can_send")
                 : isGroup && groupSendLock === "notParticipant"
@@ -1055,6 +1104,9 @@ export function ChatWindow({ chatId }: { chatId: string }) {
       <ClearChatDialog chatId={chatId} open={clearOpen} onClose={() => setClearOpen(false)} />
       <MuteSheet chat={chat} open={menuSheet === "mute"} onClose={() => setMenuSheet(null)} />
       <ChatLockDialog chat={chat} open={menuSheet === "lock"} onClose={() => setMenuSheet(null)} />
+      <DisappearingSheet chat={chat} open={menuSheet === "disappear"} onClose={() => setMenuSheet(null)} />
+      <AddToListSheet chatId={chatId} open={menuSheet === "list"} onClose={() => setMenuSheet(null)} />
+      <SafetyNumberDialog open={safetyOpen} onClose={() => setSafetyOpen(false)} userId={chat.peerUserId || chatId} userName={chat.title} />
 
       <Dialog.Root open={saveContactOpen} onOpenChange={setSaveContactOpen}>
         <Dialog.Portal>

@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { VoiceNotePlayer, VoicePlayback } from "@/components/chat/VoiceNotePlayer";
 import { useVoiceRecorder, type VoiceDraft } from "@/components/chat/useVoiceRecorder";
 import { useT } from "@/lib/i18n";
+import { AppLimits } from "@/lib/limits";
 
 type AttachmentType = "photos" | "camera" | "audio" | "document" | "contact" | "location" | "poll" | "gif";
 
@@ -368,6 +369,10 @@ export function MessageComposer({
   const handleSendText = async (overrideText?: string, translationInfo?: { from: string; to: string; original: string }) => {
     const textToSend = (overrideText ?? draft).trim();
     if (!textToSend) return;
+    if (textToSend.length > AppLimits.message) {
+      useChatStore.getState().showToast(t("limit_message", { count: AppLimits.message }));
+      return;
+    }
 
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current);
@@ -390,18 +395,11 @@ export function MessageComposer({
     }
 
     if (activeEdit) {
-      void chatService.editMessage(
-        chatId,
-        activeEdit,
-        textToSend,
-        translationInfo
-          ? {
-              translatedFrom: translationInfo.from,
-              translatedTo: translationInfo.to,
-              originalText: translationInfo.original,
-            }
-          : undefined
-      ).catch(() => undefined);
+      void chatService.editMessage(chatId, activeEdit, textToSend).catch(() => {
+        setDraft(textToSend);
+        setEditingMessage(activeEdit);
+        useChatStore.getState().showToast(t("status_could_not_send_try_again"));
+      });
       return;
     }
 
@@ -441,6 +439,13 @@ export function MessageComposer({
     if (arr.length === 0) return;
     setAttachOpen(false);
     setUploadError(null);
+
+    if (!forceAudio && pendingMedia.length + arr.length > AppLimits.mediaPerSend) {
+      useChatStore.getState().showToast(t("limit_media", { count: AppLimits.mediaPerSend }));
+      const room = Math.max(0, AppLimits.mediaPerSend - pendingMedia.length);
+      if (room === 0) return;
+      arr.splice(room);
+    }
 
     if (forceAudio) {
       arr.forEach((f) => {
@@ -535,7 +540,7 @@ export function MessageComposer({
     const useHd = hdQuality;
     const isSinglePhotoOrVideo =
       itemsToSend.length === 1 && (itemsToSend[0].kind === "image" || itemsToSend[0].kind === "video");
-    const useViewOnce = viewOnce && isSinglePhotoOrVideo;
+    const useViewOnce = viewOnce && isSinglePhotoOrVideo && chatKind !== "channel";
     // Keep previewUrls alive until upload completes so optimistic chat previews render cleanly.
     setPendingMedia([]);
     setActiveMediaIdx(0);
@@ -560,7 +565,11 @@ export function MessageComposer({
     try {
       // Create instant optimistic preview bubbles in chat while uploading.
       for (const item of itemsToSend) {
-        const optId = await chatService.createOptimisticMessage(chatId, {
+        const optId = await chatService.createOptimisticMessage(chatId, useViewOnce ? {
+          kind: "view_once",
+          viewOnce: { video: item.kind === "video", opened: false },
+          uploading: true,
+        } : {
           kind: item.kind,
           text: item.caption.trim() || undefined,
           mediaUrl: item.previewUrl,
@@ -569,13 +578,11 @@ export function MessageComposer({
           mediaName: item.file.name,
           mimeType: item.file.type || (item.kind === "video" ? "video/mp4" : "image/jpeg"),
           fileSize: item.file.size,
-          viewOnce: useViewOnce || undefined,
-          isViewOnce: useViewOnce || undefined,
           uploading: true,
         });
         optimisticIds.push(optId);
         // If thumbnail capture finishes slightly after optimistic creation, patch the row in Dexie.
-        const pendingThumb = item.kind === "video" && !item.thumbUrl ? pendingThumbPromisesRef.current.get(item.id) : undefined;
+        const pendingThumb = !useViewOnce && item.kind === "video" && !item.thumbUrl ? pendingThumbPromisesRef.current.get(item.id) : undefined;
         if (pendingThumb) {
           void pendingThumb.then(async (info) => {
             if (info.thumbUrl) item.thumbUrl = info.thumbUrl;
@@ -672,8 +679,7 @@ export function MessageComposer({
               mediaName: only.item.file.name,
               mimeType: only.mimeType,
               fileSize: only.fileSize,
-              viewOnce: useViewOnce || undefined,
-              isViewOnce: useViewOnce || undefined,
+              viewOnce: useViewOnce ? { video: only.item.kind === "video", opened: false } : undefined,
               e2ee: only.e2ee,
             },
             { kind: chatKind, mediaId: only.mediaId, mediaKey: null, optimisticId: only.optimisticId }
@@ -1558,7 +1564,8 @@ export function MessageComposer({
                 placeholder={t("status_add_a_caption")}
                 className="h-[42px] flex-1 rounded-[24px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-4 text-[14px] text-[var(--text-primary)] outline-none focus:border-2 focus:border-[var(--primary)]"
               />
-              {pendingMedia.length === 1 &&
+              {chatKind !== "channel" &&
+                pendingMedia.length === 1 &&
                 (pendingMedia[0].kind === "image" || pendingMedia[0].kind === "video") && (
                   <button
                     type="button"

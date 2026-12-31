@@ -27,7 +27,6 @@ import {
   Search,
   Star,
   Trash2,
-  Unlock,
   User,
   UserPlus,
   Users,
@@ -42,7 +41,8 @@ import { decodeRichPayload } from "@/services/messageCodec";
 import { Avatar } from "@/components/common/Avatar";
 import { QuickCameraModal } from "@/components/chat/QuickCameraModal";
 import { TranslationHubSheet } from "@/components/chat/TranslationHubSheet";
-import { ChatLockDialog } from "@/components/chat/info/infoActions";
+import { AddToListSheet, ChatLockDialog } from "@/components/chat/info/infoActions";
+import { ConfirmDialog, PromptDialog } from "@/components/common/Dialogs";
 import { messageMatchesQuery } from "@/lib/searchMatch";
 import { OfficialAvatar, OfficialBadge } from "@/components/official/OfficialChat";
 import { OFFICIAL_ACCOUNT_ID, officialService, officialUnread, useOfficialFeed } from "@/services/officialService";
@@ -71,6 +71,12 @@ export function ChatSidebar() {
   const setNewChatModalOpen = useChatStore((s) => s.setNewChatModalOpen);
   const openNewGroup = useChatStore((s) => s.openNewGroup);
   const showToast = useChatStore((s) => s.showToast);
+  const customLists = useChatStore((s) => s.customLists);
+  const activeCustomListId = useChatStore((s) => s.activeCustomListId);
+  const setActiveCustomListId = useChatStore((s) => s.setActiveCustomListId);
+  const createCustomList = useChatStore((s) => s.createCustomList);
+  const deleteCustomList = useChatStore((s) => s.deleteCustomList);
+  const activeList = customLists.find((l) => l.id === activeCustomListId) ?? null;
   const lockedChatIds = useChatStore((s) => s.lockedChatIds);
   const chatLockPasscode = useChatStore((s) => s.chatLockPasscode);
   const setLockedInboxUnlocked = useChatStore((s) => s.setLockedInboxUnlocked);
@@ -99,11 +105,15 @@ export function ChatSidebar() {
   const showOfficialRow =
     !showArchived &&
     !showLocked &&
+    !activeList &&
     officialMessages.length > 0 &&
     (qNorm
       ? (filterTab === "all" || (filterTab === "unread" && officialUnreadCount > 0)) && officialMatchesQuery
       : filterTab === "all");
   const [deleteTarget, setDeleteTarget] = useState<LocalChat | null>(null);
+  const [newListPromptOpen, setNewListPromptOpen] = useState(false);
+  const [deleteListTarget, setDeleteListTarget] = useState<{ id: string; name: string } | null>(null);
+  const [listPickerChat, setListPickerChat] = useState<LocalChat | null>(null);
   const [lockTarget, setLockTarget] = useState<LocalChat | null>(null);
   const [contextMenuChatId, setContextMenuChatId] = useState<string | null>(null);
   const [quickCameraOpen, setQuickCameraOpen] = useState(false);
@@ -160,12 +170,13 @@ export function ChatSidebar() {
       })
       .filter((c) => {
         if (showLocked || showArchived) return true;
+        if (activeList) return activeList.chatIds.includes(c.id);
         if (filterTab === "unread") return c.unreadCount > 0;
         if (filterTab === "favourites") return Boolean(c.isFavourite);
         if (filterTab === "groups") return c.kind === "group";
         return true;
       });
-  }, [allChats, showArchived, showLocked, filterTab, lockedChatIds, qNorm]);
+  }, [allChats, showArchived, showLocked, filterTab, activeList, lockedChatIds, qNorm]);
 
   const chatByIdMap = useMemo(
     () => new Map(visibleChatsByScope.map((c) => [c.id, c])),
@@ -419,15 +430,18 @@ export function ChatSidebar() {
         </div>
       )}
 
-      {/* Filter chips (chat_filter_chips.dart): All, Unread, Favourites, Groups */}
+      {/* Filter chips (chat_filter_chips.dart): All, Unread, Favourites, Groups, then my own lists */}
       <div className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar px-3 py-1.5 lg:gap-2 lg:px-4">
         {FILTER_PILLS.map((pill) => {
-          const active = filterTab === pill.id;
+          const active = !activeList && filterTab === pill.id;
           return (
             <button
               key={pill.id}
               type="button"
-              onClick={() => setFilterTab(pill.id)}
+              onClick={() => {
+                setActiveCustomListId(null);
+                setFilterTab(pill.id);
+              }}
               className={cn(
                 "indoo-pressable h-[30px] lg:h-[34px] shrink-0 whitespace-nowrap rounded-[18px] px-2.5 lg:px-3.5 text-[12px] lg:text-[13.5px] transition-colors",
                 active ? "bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] font-semibold text-[var(--primary)]" : "bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] font-medium text-[var(--text-secondary)]"
@@ -437,6 +451,37 @@ export function ChatSidebar() {
             </button>
           );
         })}
+        {customLists.map((list) => {
+          const active = activeList?.id === list.id;
+          return (
+            <button
+              key={list.id}
+              type="button"
+              onClick={() => setActiveCustomListId(active ? null : list.id)}
+              onContextMenu={(e) => {
+                // Phone: long-press a list chip to delete it.
+                e.preventDefault();
+                setDeleteListTarget({ id: list.id, name: list.name });
+              }}
+              title={t("chat_list_delete_title", { name: list.name })}
+              className={cn(
+                "indoo-pressable h-[30px] lg:h-[34px] shrink-0 whitespace-nowrap rounded-[18px] px-2.5 lg:px-3.5 text-[12px] lg:text-[13.5px] transition-colors",
+                active ? "bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] font-semibold text-[var(--primary)]" : "bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] font-medium text-[var(--text-secondary)]"
+              )}
+            >
+              {list.name}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setNewListPromptOpen(true)}
+          aria-label={t("lists_new_hint")}
+          title={t("lists_new_hint")}
+          className="indoo-pressable flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] text-[var(--text-secondary)] lg:h-[34px] lg:w-[34px]"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
       </div>
       </>)}
 
@@ -743,31 +788,6 @@ export function ChatSidebar() {
                             )}
                             <DropdownMenu.Item
                               onSelect={() =>
-                                chatService.toggleFavourite(chat.id, !chat.isFavourite)
-                              }
-                              className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 outline-none hover:bg-[var(--chatlist-active)]"
-                            >
-                              <Star className={cn("h-3.5 w-3.5", chat.isFavourite && "fill-amber-400 text-amber-400")} />
-                              {chat.isFavourite ? t("fav_remove_row") : t("group_add_to_favourites")}
-                            </DropdownMenu.Item>
-                            <DropdownMenu.Item
-                              onSelect={() => setLockTarget(chat)}
-                              className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 outline-none hover:bg-[var(--chatlist-active)]"
-                            >
-                              {lockedChatIds.includes(chat.id) ? (
-                                <>
-                                  <Unlock className="h-3.5 w-3.5" />
-                                  {t("web_chat_action_unlock", undefined, "Unlock chat")}
-                                </>
-                              ) : (
-                                <>
-                                  <Lock className="h-3.5 w-3.5" />
-                                  {t("chat_action_lock")}
-                                </>
-                              )}
-                            </DropdownMenu.Item>
-                            <DropdownMenu.Item
-                              onSelect={() =>
                                 chatService.updateChatSettings(chat.id, { archive: !chat.isArchived })
                               }
                               className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 outline-none hover:bg-[var(--chatlist-active)]"
@@ -836,6 +856,35 @@ export function ChatSidebar() {
           </div>
         )}
       </div>
+
+      {/* New list ("+" chip) */}
+      <PromptDialog
+        open={newListPromptOpen}
+        title={t("chat_action_add_to_list")}
+        placeholder={t("lists_new_hint")}
+        okLabel={t("lists_done")}
+        maxLength={40}
+        onCancel={() => setNewListPromptOpen(false)}
+        onSubmit={(name) => {
+          setNewListPromptOpen(false);
+          if (name.trim() && !customLists.some((l) => l.name === name.trim())) createCustomList(name);
+        }}
+      />
+
+      {/* Delete a list (right-click its chip; phone: long-press) */}
+      <ConfirmDialog
+        open={deleteListTarget !== null}
+        title={t("chat_list_delete_title", { name: deleteListTarget?.name ?? "" })}
+        confirmLabel={t("chat_list_delete")}
+        destructive
+        onCancel={() => setDeleteListTarget(null)}
+        onConfirm={() => {
+          if (deleteListTarget) deleteCustomList(deleteListTarget.id);
+          setDeleteListTarget(null);
+        }}
+      />
+
+      {listPickerChat && <AddToListSheet chatId={listPickerChat.id} open onClose={() => setListPickerChat(null)} />}
 
       {/* Delete Chat Confirm Dialog (§6 exact copy) */}
       <Dialog.Root open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
@@ -1018,6 +1067,8 @@ function ChatRowPreview({ chat, isTyping, selfId }: { chat: LocalChat; isTyping:
   } else if (last && last.contentType === "voice_note") {
     const d = last.meta?.durationSecs;
     text = d ? `${t("chat_preview_voice")} (${Math.floor(d / 60)}:${String(Math.round(d % 60)).padStart(2, "0")})` : t("chat_preview_voice");
+  } else if (last && last.contentType === "view_once") {
+    text = t(last.meta?.viewOnce?.video ? "chat_preview_video" : "chat_preview_photo");
   } else if (last && PREVIEW_KEYS[last.contentType] && !last.meta?.text) {
     text = t(PREVIEW_KEYS[last.contentType]!);
   } else {

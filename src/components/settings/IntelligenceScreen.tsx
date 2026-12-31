@@ -7,6 +7,7 @@ import {
   EyeSlash,
   InfoCircle,
   LanguageSquare,
+  Microphone2,
   SearchNormal,
   ShieldSecurity,
   TickCircle,
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { APP_LANGUAGES, APPROX_MODEL_MB, ON_DEVICE_LANGUAGES, languageTabOf, nativeNameForOnDevice, onDeviceCodeFor } from "./languages";
 import { LanguageTabs } from "./LanguageTabs";
 import { useDevicePrefs } from "./prefs";
-import { Column, SettingsItem, SettingsScaffold, SettingsSection, Sheet, Spinner, Switch, useSettingsNav, type IconType } from "./ui";
+import { Column, SettingsItem, SettingsScaffold, SettingsSection, SettingsToggle, Sheet, Spinner, Switch, useSettingsNav, type IconType } from "./ui";
 
 interface TargetLanguage {
   code: string;
@@ -269,12 +270,15 @@ export function IntelligenceScreen() {
   const nav = useSettingsNav();
   const privacyMode = useChatStore((s) => s.privacyMode);
   const setPrivacyMode = useChatStore((s) => s.setPrivacyMode);
+  const autoTranscribeSince = useChatStore((s) => s.autoTranscribeSince);
+  const setAutoTranscribe = useChatStore((s) => s.setAutoTranscribe);
   const setAutoTranslate = useChatStore((s) => s.setAutoTranslate);
   const preferred = useChatStore((s) => s.preferredTranslateLang);
   const setPreferred = useChatStore((s) => s.setPreferredTranslateLang);
   const hydrateTranslationPrefs = useChatStore((s) => s.hydrateTranslationPrefs);
   const targetLanguages = useTargetLanguages();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [autoTranscribeConfirmOpen, setAutoTranscribeConfirmOpen] = useState(false);
 
   useEffect(() => {
     hydrateTranslationPrefs();
@@ -318,6 +322,25 @@ export function IntelligenceScreen() {
           </SettingsSection>
         </div>
 
+        <div className="mt-6">
+          <SettingsSection title={t("voice_auto_section")}>
+            <SettingsToggle
+              icon={Microphone2}
+              title={t("voice_auto_title")}
+              subtitle={t("voice_auto_subtitle")}
+              value={autoTranscribeSince !== null}
+              isLast
+              onChange={(next) => {
+                if (next) {
+                  setAutoTranscribeConfirmOpen(true);
+                } else {
+                  setAutoTranscribe(false);
+                }
+              }}
+            />
+          </SettingsSection>
+        </div>
+
         <div className="mx-4 mt-12 rounded-[24px] border border-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] bg-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)] p-6">
           <div className="flex items-center gap-3">
             <ShieldSecurity size={20} color="var(--primary)" />
@@ -340,6 +363,17 @@ export function IntelligenceScreen() {
           setPreferred(code);
           // Keep the account's language (what contacts see as "receives in") in step.
           void userService.updatePreferredLanguage(code).catch(() => undefined);
+        }}
+      />
+      <ConfirmDialog
+        open={autoTranscribeConfirmOpen}
+        title={t("voice_auto_consent_title")}
+        message={t("voice_auto_consent_body")}
+        confirmLabel={t("voice_auto_turn_on")}
+        onCancel={() => setAutoTranscribeConfirmOpen(false)}
+        onConfirm={() => {
+          setAutoTranscribe(true);
+          setAutoTranscribeConfirmOpen(false);
         }}
       />
     </SettingsScaffold>

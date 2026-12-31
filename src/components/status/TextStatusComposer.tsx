@@ -6,6 +6,7 @@ import { Keyboard, Move, Palette, Send, X } from "lucide-react";
 import { EmojiHappy } from "iconsax-react";
 import { useChatStore } from "@/store/useChatStore";
 import { useT } from "@/lib/i18n";
+import { AppLimits } from "@/lib/limits";
 import { statusApi } from "./statusApi";
 import { STATUS_FONT_STYLES, TEXT_STATUS_COLORS, statusFontStyle } from "./statusFonts";
 
@@ -281,7 +282,7 @@ export function TextStatusComposer({ onClose, onPosted }: { onClose: () => void;
                 ref={inputRef}
                 autoFocus
                 value={text}
-                maxLength={700}
+                maxLength={AppLimits.status}
                 onFocus={(e) => {
                   setShowEmoji(false);
                   syncCursor(e.currentTarget);

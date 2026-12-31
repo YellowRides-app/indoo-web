@@ -30,6 +30,68 @@ import {
 } from "@/types/api";
 import { z } from "zod";
 
+export interface ProfileQr {
+  code: string;
+  link: string;
+  message: string | null;
+}
+
+export interface ScannedProfile {
+  user: UserProfile;
+  message: string | null;
+  isMe: boolean;
+}
+
+const DEV_QR_KEY = "indoochat_dev_profile_qr_v1";
+
+function readDevQr(fallbackUserId = "dev-mahi"): ProfileQr {
+  const defaultCode = `INDOO${fallbackUserId.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 7) || "MAHI001"}`.slice(0, 12);
+  if (typeof window === "undefined") {
+    return { code: defaultCode, link: `https://indoochat.com/qr/${defaultCode}`, message: null };
+  }
+  try {
+    const raw = window.localStorage.getItem(DEV_QR_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<ProfileQr>;
+      if (parsed.code) {
+        return {
+          code: parsed.code,
+          link: `https://indoochat.com/qr/${parsed.code}`,
+          message: typeof parsed.message === "string" && parsed.message.trim() ? parsed.message.trim() : null,
+        };
+      }
+    }
+  } catch {}
+  return { code: defaultCode, link: `https://indoochat.com/qr/${defaultCode}`, message: null };
+}
+
+function writeDevQr(qr: ProfileQr) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DEV_QR_KEY, JSON.stringify(qr));
+  } catch {}
+}
+
+export function extractProfileQrCode(raw: string): string | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const codePattern = /^[A-Za-z0-9]{10,20}$/;
+  if (codePattern.test(text)) return text;
+  try {
+    const url = new URL(text.startsWith("indoochat://") ? text.replace("indoochat://", "https://indoochat.com/") : text);
+    const host = url.hostname.toLowerCase();
+    if (host === "indoochat.com" || host === "www.indoochat.com") {
+      const segs = url.pathname.split("/").filter(Boolean);
+      if (segs.length === 2 && segs[0] === "qr" && codePattern.test(segs[1])) {
+        return segs[1];
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export const userService = {
   async getMe(): Promise<UserProfile> {
     if (isDevLocalSession()) {
@@ -418,6 +480,87 @@ export const userService = {
     } catch {
       return null;
     }
+  },
+
+  async getMyQr(): Promise<ProfileQr> {
+    if (isDevLocalSession()) {
+      const qr = readDevQr(useAuthStore.getState().user?.userId || "dev-mahi");
+      writeDevQr(qr);
+      return qr;
+    }
+    const raw = await apiRequest<{ code?: string; link?: string; message?: string | null }>("/users/me/qr", { method: "GET" });
+    const code = String(raw.code || "");
+    return {
+      code,
+      link: String(raw.link || (code ? `https://indoochat.com/qr/${code}` : "")),
+      message: typeof raw.message === "string" && raw.message.trim() ? raw.message.trim() : null,
+    };
+  },
+
+  async setMyQrMessage(message: string): Promise<ProfileQr> {
+    if (isDevLocalSession()) {
+      const cur = readDevQr(useAuthStore.getState().user?.userId || "dev-mahi");
+      const trimmed = message.trim();
+      const next = { ...cur, message: trimmed ? trimmed : null };
+      writeDevQr(next);
+      return next;
+    }
+    const raw = await apiRequest<{ code?: string; link?: string; message?: string | null }>("/users/me/qr", {
+      method: "PUT",
+      body: { message: message.trim() },
+    });
+    const code = String(raw.code || "");
+    return {
+      code,
+      link: String(raw.link || (code ? `https://indoochat.com/qr/${code}` : "")),
+      message: typeof raw.message === "string" && raw.message.trim() ? raw.message.trim() : null,
+    };
+  },
+
+  async resetMyQr(): Promise<ProfileQr> {
+    if (isDevLocalSession()) {
+      const cur = readDevQr(useAuthStore.getState().user?.userId || "dev-mahi");
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789abcdefghijkmnopqrstuvwxyz";
+      let code = "";
+      for (let i = 0; i < 12; i += 1) {
+        code += chars[Math.floor(Math.random() * chars.length)];
+      }
+      const next = { code, link: `https://indoochat.com/qr/${code}`, message: cur.message };
+      writeDevQr(next);
+      return next;
+    }
+    const raw = await apiRequest<{ code?: string; link?: string; message?: string | null }>("/users/me/qr/reset", {
+      method: "POST",
+      body: {},
+    });
+    const code = String(raw.code || "");
+    return {
+      code,
+      link: String(raw.link || (code ? `https://indoochat.com/qr/${code}` : "")),
+      message: typeof raw.message === "string" && raw.message.trim() ? raw.message.trim() : null,
+    };
+  },
+
+  async openProfileQr(codeOrLink: string): Promise<ScannedProfile> {
+    const code = extractProfileQrCode(codeOrLink) ?? codeOrLink.trim();
+    if (isDevLocalSession()) {
+      const mine = readDevQr(useAuthStore.getState().user?.userId || "dev-mahi");
+      const me = getDevMeProfile(useAuthStore.getState().user);
+      return {
+        user: me,
+        message: mine.message,
+        isMe: code === mine.code,
+      };
+    }
+    const raw = await apiRequest<{ user: Record<string, unknown>; message?: string | null; isMe?: boolean }>(
+      `/users/qr/${encodeURIComponent(code)}`,
+      { method: "GET" }
+    );
+    return {
+      user: UserProfileSchema.parse(raw.user),
+      message: typeof raw.message === "string" && raw.message.trim() ? raw.message.trim() : null,
+      isMe: raw.isMe === true,
+    };
   },
 };
 

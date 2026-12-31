@@ -7,9 +7,10 @@ export const GATEWAY_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8080";
 
 export function isDevLocalSession(): boolean {
+  const token = useAuthStore.getState().accessToken;
   return (
     process.env.NODE_ENV !== "production" &&
-    useAuthStore.getState().accessToken === "dev-mahi-token"
+    (token === "dev-mahi-token" || token === "dev-dummy-token")
   );
 }
 

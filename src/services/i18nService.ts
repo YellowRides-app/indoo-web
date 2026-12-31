@@ -84,7 +84,7 @@ const WEB_FALLBACK_STRINGS: Record<string, string> = {
   translation_mode_private_desc: "Stays on your phone. Tap a message to translate it.",
   translation_mode_smart_desc: "New messages are translated automatically.",
   translation_consent_title: "Translate this message online?",
-  translation_smart_cloud_disclaimer: "Uses IndooChat servers and Google Translate.",
+  translation_smart_cloud_disclaimer: "In Smart Mode, messages are processed by IndooChat's servers and may be sent to a third party. They stay encrypted in transit.",
   invite_share_message:
     "Let's chat on IndooChat! I write in my language, you read in yours, translated automatically. Download it free: {url}",
 };

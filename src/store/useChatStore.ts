@@ -123,6 +123,7 @@ interface ChatUiState {
   wallpaperDimming: number;
   pollVersions: Record<string, number>;
   privacyMode: PrivacyMode;
+  autoTranscribeSince: number | null;
   showOriginalDefault: boolean;
   smartToneMatching: boolean;
   enginePriority: EnginePriority;
@@ -177,6 +178,7 @@ interface ChatUiState {
   bumpPollVersion: (pollId: string) => void;
   hydrateTranslationPrefs: () => void;
   setPrivacyMode: (mode: PrivacyMode) => void;
+  setAutoTranscribe: (enabled: boolean) => void;
   setShowOriginalDefault: (v: boolean) => void;
   setSmartToneMatching: (v: boolean) => void;
   setEnginePriority: (p: EnginePriority) => void;
@@ -243,6 +245,7 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
   wallpaperDimming: 0,
   pollVersions: {},
   privacyMode: "private",
+  autoTranscribeSince: null,
   showOriginalDefault: false,
   smartToneMatching: false,
   enginePriority: "auto",
@@ -410,6 +413,8 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
       localStorage.removeItem("indoochat-app-locked");
       localStorage.removeItem("indoochat-app-away-since");
       const pMode = localStorage.getItem("indoochat-privacy-mode") as PrivacyMode | null;
+      const autoTransRaw = localStorage.getItem("indoochat-auto-transcribe-since");
+      const parsedAutoTrans = autoTransRaw && Number(autoTransRaw) > 0 ? Number(autoTransRaw) : null;
       const showOrig = localStorage.getItem("indoochat-show-original");
       const tone = localStorage.getItem("indoochat-smart-tone");
       const eng = localStorage.getItem("indoochat-engine-priority") as EnginePriority | null;
@@ -442,6 +447,7 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
         ...(lang ? { preferredTranslateLang: lang } : {}),
         autoTranslate: resolvedMode === "smart",
         privacyMode: resolvedMode,
+        autoTranscribeSince: parsedAutoTrans,
         ...(sounds !== null ? { inAppSounds: sounds === "1" } : {}),
         ...(pulse !== null ? { deliveryPulse: pulse === "1" } : {}),
         ...(wp ? { wallpaperPreset: wp } : {}),
@@ -476,6 +482,16 @@ export const useChatStore = create<ChatUiState>((set, get) => ({
       } catch {}
     }
     set({ privacyMode, autoTranslate: privacyMode === "smart" });
+  },
+  setAutoTranscribe: (enabled) => {
+    const since = enabled ? Date.now() : null;
+    if (typeof window !== "undefined") {
+      try {
+        if (since) localStorage.setItem("indoochat-auto-transcribe-since", String(since));
+        else localStorage.removeItem("indoochat-auto-transcribe-since");
+      } catch {}
+    }
+    set({ autoTranscribeSince: since });
   },
   setShowOriginalDefault: (showOriginalDefault) => {
     try { localStorage.setItem("indoochat-show-original", showOriginalDefault ? "1" : "0"); } catch {}

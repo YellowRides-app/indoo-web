@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronRight, MoreVertical } from "lucide-react";
+import { ChevronRight, MoreVertical, Timer } from "lucide-react";
 import {
   ArrowRight3,
   Brush2,
@@ -45,13 +45,17 @@ import {
   toast,
 } from "./InfoUi";
 import {
+  AddToListSheet,
   ChatLockDialog,
   ClearChatDialog,
+  DisappearingSheet,
   GroupReportSheet,
   ManageStorageSheet,
   MuteSheet,
   SaveToPhotosSheet,
   SecuritySheet,
+  disappearLabel,
+  exportChat,
   readSaveToPhotos,
   saveToPhotosLabel,
   toggleFavourite,
@@ -180,6 +184,8 @@ export function GroupAvatar({ url, size, ring }: { url: string; size: number; ri
 }
 
 type Sheet =
+  | "lists"
+  | "disappear"
   | "mute"
   | "save"
   | "storage"
@@ -214,6 +220,8 @@ export function GroupProfile({
   const group = useGroupDetails(chat, version);
   const { members, error: membersError, reload: reloadMembers } = useGroupMembers(chat.id, version);
   const [sheet, setSheet] = useState<Sheet>(null);
+  const customLists = useChatStore((s) => s.customLists);
+  const listNames = customLists.filter((l) => l.chatIds.includes(chat.id)).map((l) => l.name);
   const [saveToPhotos, setSaveToPhotos] = useState<SaveToPhotos>("byDefault");
   const [exitPlan, setExitPlan] = useState<ExitPlan | null>(null);
   const [announcementRole, setAnnouncementRole] = useState<"owner" | "member" | null>(null);
@@ -351,6 +359,12 @@ export function GroupProfile({
           onClick={() => setSheet("lock")}
         />
         <SectionItem
+          icon={<Timer className="h-5 w-5" />}
+          title={t("disappear_title")}
+          trailingText={disappearLabel(t, chat.disappearingTtl)}
+          onClick={() => setSheet("disappear")}
+        />
+        <SectionItem
           icon={<SecuritySafe size={20} color="currentColor" />}
           title={t("profile_privacy")}
           subtitle={t("chat_encryption_notice")}
@@ -395,6 +409,17 @@ export function GroupProfile({
           color={SUCCESS}
           onClick={() => toggleFavourite(t, chat)}
         />
+        <SectionItem
+          title={t("chat_action_add_to_list")}
+          color={SUCCESS}
+          trailingText={listNames.length ? listNames.join(", ") : null}
+          onClick={() => setSheet("lists")}
+        />
+        <SectionItem
+          title={t("chat_action_export")}
+          color={SUCCESS}
+          onClick={() => exportChat({ ...chat, title: group.title }, t("common_you"))}
+        />
         <SectionItem title={t("chat_action_clear")} color={DESTRUCTIVE} isLast onClick={() => setSheet("clear")} />
       </SectionCard>
 
@@ -418,9 +443,12 @@ export function GroupProfile({
       <SaveToPhotosSheet chatId={chat.id} open={sheet === "save"} onClose={() => setSheet(null)} onChanged={setSaveToPhotos} />
       <ManageStorageSheet chatId={chat.id} open={sheet === "storage"} onClose={() => setSheet(null)} />
       <ChatLockDialog chat={chat} open={sheet === "lock"} onClose={() => setSheet(null)} />
+      <DisappearingSheet chat={chat} open={sheet === "disappear"} onClose={() => setSheet(null)} />
+      <AddToListSheet chatId={chat.id} open={sheet === "lists"} onClose={() => setSheet(null)} />
       <SecuritySheet
         open={sheet === "security"}
         onClose={() => setSheet(null)}
+        members={(members ?? []).filter((m) => !m.isMe)}
       />
       <GroupSettingsSheet groupId={chat.id} open={sheet === "settings"} onClose={() => setSheet(null)} />
       <InviteLinkSheet groupId={chat.id} open={sheet === "invite"} onClose={() => setSheet(null)} />

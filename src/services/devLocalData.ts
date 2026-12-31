@@ -34,6 +34,14 @@ const KEYS = {
 
 export const DEV_SEED_CONTACTS: DevContact[] = [
   {
+    userId: "peer-dummy",
+    displayName: "Dummy User",
+    phone: "+91 98000 12345",
+    about: "Testing IndooChat",
+    avatarUrl: null,
+    preferredLang: "en",
+  },
+  {
     userId: "peer-aarav",
     displayName: "Aarav",
     phone: "+91 98765 43210",
@@ -216,6 +224,7 @@ function isCustomizedDevProfile(profile: UserProfile): boolean {
 }
 
 export async function pushDevProfileToServer(profile: UserProfile): Promise<UserProfile> {
+  if (profile.userId !== "dev-mahi") return profile;
   const sharedAvatar = await promoteCachedAvatarToLocalMedia(profile.avatarUrl);
   const nextProfile: UserProfile =
     sharedAvatar && sharedAvatar !== profile.avatarUrl
@@ -240,6 +249,9 @@ export async function pushDevProfileToServer(profile: UserProfile): Promise<User
 }
 
 export async function syncDevProfileFromServer(fallback?: UserProfile | null): Promise<UserProfile> {
+  if (fallback && fallback.userId && fallback.userId !== "dev-mahi") {
+    return getDevMeProfile(fallback);
+  }
   let local = getDevMeProfile(fallback);
   try {
     const res = await fetch("/api/dev-profile", { cache: "no-store" });

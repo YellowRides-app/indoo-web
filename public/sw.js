@@ -1,5 +1,6 @@
 /* IndooChat Service Worker - Offline-first shell & static asset caching */
-const CACHE_NAME = "indoochat-shell-v2";
+// Bump when a shell asset changes (v2: new logo, v3: brand colours, v4: sharper logo) so old caches are dropped.
+const CACHE_NAME = "indoochat-shell-v4";
 const SHELL_ASSETS = ["/", "/login", "/chat", "/logo.png", "/manifest.json"];
 const IMMUTABLE_EXT_RE = /\.(?:js|css|png|jpg|jpeg|webp|svg|ico|woff2?|mp3|wav|ogg)$/i;
 

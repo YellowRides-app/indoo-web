@@ -13,6 +13,7 @@ import {
   Message2,
   MessageQuestion,
   NotificationBing,
+  ScanBarcode,
   Setting2,
   Share,
   ShieldTick,
@@ -24,6 +25,7 @@ import { apiRequest, isDevLocalSession } from "@/services/apiClient";
 import { getDevSubscription } from "@/services/devLocalData";
 import { Avatar } from "@/components/common/Avatar";
 import { DpViewerModal } from "@/components/common/DpViewerModal";
+import { ProfileQrDialog } from "@/components/settings/ProfileQrDialog";
 import { requestEditProfile } from "@/components/settings/ProfileEditScreen";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -82,6 +84,7 @@ export function YouPanel() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [showPlan, setShowPlan] = useState(false);
   const [dpOpen, setDpOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const appLang = useChatStore((s) => s.appLang);
   const myAvatar = user?.avatarUrl || user?.avatarThumbnailUrl;
   const myDisplayName = user?.displayName || t("common_user_name", undefined, "User");
@@ -132,6 +135,7 @@ export function YouPanel() {
     { tab: "backup", icon: CloudChange, titleKey: "profile_storage", titleFallback: "Data & Cloud Sync", subKey: "profile_storage_subtitle", subFallback: "" },
   ];
   const secondary: Item[] = [
+    { icon: ScanBarcode, titleKey: "qr_share_profile", titleFallback: "Share Profile", subKey: "qr_share_profile_desc", subFallback: "Your QR code & link", onClick: () => setQrOpen(true) },
     { tab: "support", icon: MessageQuestion, titleKey: "profile_help", titleFallback: "Support & Knowledge", subKey: "profile_help_subtitle", subFallback: "" },
     { icon: Share, titleKey: "profile_invite", titleFallback: "Spread IndooChat", subKey: "invite_subtitle", subFallback: "", onClick: shareInvite },
   ];
@@ -200,15 +204,37 @@ export function YouPanel() {
   return (
     <aside className="flex h-full w-full flex-col border-r border-[var(--chatlist-divider)] bg-[var(--chatlist-bg)]">
       <div className="flex-1 overflow-y-auto pb-10 pt-4">
-        {/* Narrow (phone) header: language toggle in the app bar, big "You" title below. */}
+        {/* Narrow (phone) header: QR + language toggle in the app bar, big "You" title below. */}
         <div className="px-4 min-[600px]:hidden">
-          <div className="flex justify-end">{langToggle}</div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              aria-label={t("qr_title")}
+              title={t("qr_title")}
+              onClick={() => setQrOpen(true)}
+              className="indoo-pressable flex h-9 w-9 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] text-[var(--primary)]"
+            >
+              <ScanBarcode size={18} color="currentColor" />
+            </button>
+            {langToggle}
+          </div>
           <h1 className="mt-3 text-[34px] font-bold leading-tight text-[var(--text-primary)]">{t("profile_tab_title", undefined, "You")}</h1>
         </div>
         {/* Wide header */}
         <div className="hidden items-center justify-between px-4 min-[600px]:flex">
           <h1 className="text-[28px] font-bold text-[var(--text-primary)]">{t("profile_tab_title", undefined, "You")}</h1>
-          {langToggle}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label={t("qr_title")}
+              title={t("qr_title")}
+              onClick={() => setQrOpen(true)}
+              className="indoo-pressable flex h-9 w-9 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] text-[var(--primary)]"
+            >
+              <ScanBarcode size={18} color="currentColor" />
+            </button>
+            {langToggle}
+          </div>
         </div>
 
         {/* Narrow profile row: avatar, name + phone, plan stat (profile_view_screen.dart mainContent). */}
@@ -378,6 +404,7 @@ export function YouPanel() {
         subtitle={formatPhone(user?.phone) || undefined}
         src={myAvatar}
       />
+      <ProfileQrDialog open={qrOpen} onOpenChange={setQrOpen} />
     </aside>
   );
 }

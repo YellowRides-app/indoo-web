@@ -32,6 +32,7 @@ import {
 } from "iconsax-react";
 import { useChatStore, type ActiveCallSession } from "@/store/useChatStore";
 import { isDevLocalSession } from "@/services/apiClient";
+import { pushDevRelayCall } from "@/services/devRelaySync";
 import { callService, ensureCallStateListener, noteCallEnd, takeCallEnd } from "@/services/callService";
 import { soundService } from "@/services/soundService";
 import { wsClient } from "@/services/wsClient";
@@ -353,7 +354,12 @@ export function CallModal() {
         localStreamRef.current = stream;
         bump();
       })();
-      if (call.status !== "active") {
+      const isRelayPeer =
+        call.peerId === "peer-dummy" ||
+        call.peerId === "dev-mahi" ||
+        call.peerName === "Dummy User" ||
+        call.peerName === "Mahi";
+      if (call.status !== "active" && !isRelayPeer) {
         devTimer = window.setTimeout(() => {
           if (!cancelled && useChatStore.getState().activeCall?.callId === call.callId) {
             updateActiveCall({ status: "active", startedAt: call.startedAt ?? Date.now() });
@@ -894,6 +900,17 @@ export function CallModal() {
         conversationId: null,
         participantCount: null,
       });
+      if (
+        call.peerId === "peer-dummy" ||
+        call.peerId === "dev-mahi" ||
+        call.peerName === "Dummy User" ||
+        call.peerName === "Mahi"
+      ) {
+        void pushDevRelayCall({
+          id,
+          status: incomingRinging ? "rejected" : "ended",
+        });
+      }
       return;
     }
     if (call.transport === "mesh" || call.transport === "livekit") {

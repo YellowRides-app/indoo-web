@@ -96,6 +96,7 @@ export function AppNavRail() {
                   key={item.id}
                   type="button"
                   onClick={() => handleSelect(item.id)}
+                  aria-label={badge ? `${label}, ${badge}` : label}
                   className="indoo-pressable group flex w-[64px] flex-col items-center gap-[3px] py-1 focus:outline-none"
                   title={label}
                 >
@@ -158,6 +159,7 @@ export function AppNavRail() {
               key={item.id}
               type="button"
               onClick={() => handleSelect(item.id)}
+              aria-label={badge ? `${label}, ${badge}` : label}
               className="indoo-pressable flex flex-1 min-w-0 flex-col items-center justify-center gap-[3px] py-1.5"
             >
               <div

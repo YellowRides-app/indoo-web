@@ -14,6 +14,8 @@ export const WsMessageCreatedPayloadSchema = z.object({
   clientMessageId: z.string().default(""),
   senderLang: z.string().nullable().optional(),
   recipientPreferredLang: z.string().nullable().optional(),
+  timestamp: z.number().nullable().optional(),
+  disappearingAt: z.number().nullable().optional(),
 });
 
 export const WsOutgoingEnvelopeSchema = z.object({
@@ -35,6 +37,8 @@ export const WsMessageStatusFrameSchema = z.object({
   conversation_id: z.string().optional(),
   conversationId: z.string().optional(),
   status: z.number(),
+  client_message_id: z.string().nullable().optional(),
+  disappearingAt: z.number().nullable().optional(),
 });
 
 export const WsPresenceUpdateSchema = z.object({

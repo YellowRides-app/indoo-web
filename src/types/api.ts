@@ -110,6 +110,8 @@ export const ConversationMemberSchema = z.object({
   pinnedAt: z.string().nullable().optional(),
   customWallpaperUrl: z.string().nullable().optional(),
   disappearingMessagesTtl: z.number().nullable().optional(),
+  // The other person of a 1:1 chat deleted their account.
+  isDeleted: z.boolean().default(false),
 });
 
 export type ConversationMember = z.infer<typeof ConversationMemberSchema>;
@@ -128,6 +130,7 @@ export const ConversationDtoSchema = z.object({
   lastMessageSenderId: z.string().nullable().optional(),
   participantIds: z.array(z.string()).optional(),
   members: z.array(ConversationMemberSchema).default([]),
+  disappearingMessagesTtl: z.number().nullable().optional(),
 });
 
 export type ConversationDto = z.infer<typeof ConversationDtoSchema>;
@@ -160,6 +163,7 @@ export const RawMessageSchema = z.object({
   bucket: z.number().optional().default(0),
   createdAt: z.union([z.number(), z.string()]).optional(),
   created_at: z.union([z.number(), z.string()]).optional(),
+  disappearing_at: z.number().nullable().optional(),
   editedAt: z.string().nullable().optional(),
   isDeleted: z.boolean().optional(),
   senderLang: z.string().nullable().optional(),

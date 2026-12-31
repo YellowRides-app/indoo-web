@@ -20,6 +20,7 @@ export type OnceStyle =
   | "syahi"
   | "tijori"
   | "camera";
+export type PhotoStyle = "normal" | "chitra" | "khidki";
 export type SoundLevel = "full" | "soft" | "off";
 
 const STORAGE_KEY = "indoochat_animation_prefs_v1";
@@ -33,6 +34,7 @@ interface AnimationPrefsState {
   voiceSound: SoundLevel;
   onceStyle: OnceStyle;
   onceSound: SoundLevel;
+  photoStyle: PhotoStyle;
   animatedWallpapers: boolean;
   hydrated: boolean;
   hydrate: () => void;
@@ -51,6 +53,7 @@ const DEFAULTS = {
   voiceSound: "soft" as SoundLevel,
   onceStyle: "normal" as OnceStyle,
   onceSound: "soft" as SoundLevel,
+  photoStyle: "chitra" as PhotoStyle,
   animatedWallpapers: true,
 };
 
@@ -87,6 +90,7 @@ export const useAnimationPrefs = create<AnimationPrefsState>((set, get) => ({
             voiceSound: s.voiceSound,
             onceStyle: s.onceStyle,
             onceSound: s.onceSound,
+            photoStyle: s.photoStyle,
             animatedWallpapers: s.animatedWallpapers,
           })
         );

@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type {
   ChatOpenStyle,
   OnceStyle,
+  PhotoStyle,
   ReactionStyle,
   SoundLevel,
   SplashStyle,
@@ -17,7 +18,7 @@ import { ReactionPreviewCanvas } from "./ReactionCanvas";
 import { SplashCanvas } from "./SplashCanvas";
 import { VoicePreviewCanvas } from "./VoiceCanvas";
 
-export type AnimPreviewKind = "splash" | "chatOpen" | "reactions" | "voice" | "once";
+export type AnimPreviewKind = "splash" | "chatOpen" | "reactions" | "voice" | "once" | "photo";
 
 const SAMPLE_CONTACTS = [
   { name: "Ananya", msg: "See you at 5!", color: "#0B6E69" },
@@ -197,6 +198,76 @@ function ChatOpenPreview({ chatOpenStyle, playKey }: { chatOpenStyle: ChatOpenSt
 /**
  * Interactive 60fps Canvas preview stage inside every Animations & Sounds picker.
  */
+function PhotoStylePreview({ photoStyle, playKey }: { photoStyle: PhotoStyle; playKey: number }) {
+  const [phase, setPhase] = useState(0);
+  useEffect(() => {
+    setPhase(0);
+    const t1 = window.setTimeout(() => setPhase(1), 160);
+    const t2 = window.setTimeout(() => setPhase(2), 950);
+    const loop = window.setInterval(() => {
+      setPhase(0);
+      window.setTimeout(() => setPhase(1), 160);
+      window.setTimeout(() => setPhase(2), 950);
+    }, 2400);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearInterval(loop);
+    };
+  }, [playKey, photoStyle]);
+
+  return (
+    <div className="relative flex h-[176px] w-[176px] items-center justify-center overflow-hidden rounded-[22px] border-2 border-black/15 bg-gradient-to-br from-[#073B4C] via-[#0B6E69] to-[#14B8A6] shadow-[0_10px_28px_rgba(7,59,76,0.22)]">
+      {/* Final sample portrait-like gradient card */}
+      <div
+        className="absolute inset-0 transition-all duration-700"
+        style={{
+          background:
+            "radial-gradient(circle at 35% 30%, #FDE68A 0%, #F59E0B 34%, #0B6E69 78%, #073B4C 100%)",
+          filter: photoStyle === "normal" && phase < 2 ? "blur(16px)" : "blur(0px)",
+          opacity: phase === 2 ? 1 : photoStyle === "normal" ? 0.65 : 0.25,
+          transform: photoStyle === "khidki" && phase === 1 ? "scale(0.88)" : "scale(1)",
+        }}
+      />
+
+      {photoStyle === "chitra" && (
+        <div
+          className="relative z-10 grid grid-cols-4 gap-2 text-[18px] font-black transition-all duration-700"
+          style={{ opacity: phase < 2 ? 1 : 0, transform: phase === 1 ? "scale(1.06)" : "scale(0.95)" }}
+        >
+          {["अ", "क", "श", "र", "च", "त", "र", "प"].map((glyph, i) => (
+            <span
+              key={i}
+              className="flex h-7 w-7 items-center justify-center rounded-md bg-white/15 backdrop-blur-sm"
+              style={{ color: ["#FDE68A", "#99F6E4", "#FDBA74", "#E0F2FE"][i % 4] }}
+            >
+              {glyph}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {photoStyle === "khidki" && (
+        <div
+          className="relative z-10 flex items-center justify-center transition-all duration-700"
+          style={{
+            transform: phase === 2 ? "scale(2.6)" : "scale(1)",
+            opacity: phase === 2 ? 0 : 1,
+          }}
+        >
+          <span className="text-[76px] font-black leading-none text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.4)]">
+            अ
+          </span>
+        </div>
+      )}
+
+      {photoStyle === "normal" && phase < 2 && (
+        <span className="relative z-10 h-7 w-7 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+      )}
+    </div>
+  );
+}
+
 export function AnimationStylePreview({
   kind,
   splashStyle,
@@ -207,6 +278,7 @@ export function AnimationStylePreview({
   voiceSound,
   onceStyle,
   onceSound,
+  photoStyle = "chitra",
   mixEmoji,
   styleLabel,
   playKey,
@@ -221,6 +293,7 @@ export function AnimationStylePreview({
   voiceSound: SoundLevel;
   onceStyle: OnceStyle;
   onceSound: SoundLevel;
+  photoStyle?: PhotoStyle;
   mixEmoji: string;
   styleLabel: string;
   playKey: number;
@@ -264,6 +337,7 @@ export function AnimationStylePreview({
         )}
         {kind === "voice" && <VoicePreviewCanvas voiceStyle={voiceStyle} playKey={playKey} />}
         {kind === "once" && <OncePreviewCanvas onceStyle={onceStyle} playKey={playKey} />}
+        {kind === "photo" && <PhotoStylePreview photoStyle={photoStyle} playKey={playKey} />}
       </div>
 
       <div className="flex items-center justify-between border-t border-[var(--appbar-border)] bg-[var(--bg-secondary)]/85 px-3 py-2 text-[11px]">

@@ -32,7 +32,7 @@ export function buildViewerItems(
 ): ViewerItem[] {
   const out: ViewerItem[] = [];
   for (const m of messages) {
-    if (m.isDeleted || m.meta?.blockedMedia || m.meta?.viewOnce || m.meta?.isViewOnce) continue;
+    if (m.isDeleted || m.meta?.blockedMedia || m.meta?.viewOnce) continue;
     const own = m.senderId === "me" || (opts.selfId && m.senderId === opts.selfId);
     const sender = own ? opts.you : m.senderName || opts.fallbackSender;
     const time = mediaTimeLabel(m.createdAt, { today: opts.today, yesterday: opts.yesterday });

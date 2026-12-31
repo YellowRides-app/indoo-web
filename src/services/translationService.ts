@@ -117,5 +117,29 @@ export const translationService = {
       body: { original, translated, feedback },
     });
   },
+
+  /** POST /transcribe — voice-note speech-to-text (gateway TranscribeRoutes.kt). */
+  async transcribeVoice(audioBase64: string, language?: string): Promise<{ text: string; language?: string }> {
+    const isDevLocal =
+      process.env.NODE_ENV !== "production" &&
+      useAuthStore.getState().accessToken === "dev-mahi-token";
+    if (isDevLocal) {
+      return {
+        text: "Namaste! Sample transcribed voice message.",
+        language: language || "en",
+      };
+    }
+    const res = await apiRequest<{ text?: string; language?: string }>("/transcribe", {
+      method: "POST",
+      body: {
+        audio: audioBase64,
+        ...(language ? { language } : {}),
+      },
+    });
+    return {
+      text: typeof res.text === "string" ? res.text.trim() : "",
+      language: typeof res.language === "string" ? res.language : undefined,
+    };
+  },
 };
 

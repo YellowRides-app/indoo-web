@@ -440,6 +440,45 @@ export const statusApi = {
     );
   },
 
+  async getNotifications(): Promise<string[]> {
+    const KEY = "indoochat-status-notify-ids";
+    if (isDevLocalSession()) {
+      try {
+        const raw = typeof window !== "undefined" ? window.localStorage.getItem(KEY) : null;
+        return raw ? (JSON.parse(raw) as string[]) : [];
+      } catch {
+        return [];
+      }
+    }
+    try {
+      const res = await apiRequest<{ owners?: string[]; userIds?: string[] }>("/status/notifications", { method: "GET" });
+      const list = Array.isArray(res?.owners) ? res.owners : Array.isArray(res?.userIds) ? res.userIds : [];
+      return list.map(String);
+    } catch {
+      return [];
+    }
+  },
+
+  async setNotifications(ownerId: string, enabled: boolean): Promise<void> {
+    const KEY = "indoochat-status-notify-ids";
+    if (isDevLocalSession()) {
+      try {
+        if (typeof window !== "undefined") {
+          const raw = window.localStorage.getItem(KEY);
+          const cur = raw ? new Set<string>(JSON.parse(raw) as string[]) : new Set<string>();
+          if (enabled) cur.add(ownerId);
+          else cur.delete(ownerId);
+          window.localStorage.setItem(KEY, JSON.stringify([...cur]));
+        }
+      } catch {}
+      return;
+    }
+    await apiRequest(`/status/notifications/${encodeURIComponent(ownerId)}`, {
+      method: "PUT",
+      body: { enabled },
+    });
+  },
+
   /** GET /status/music/search?q= → { enabled, source, tracks }. */
   async searchMusic(q: string): Promise<{ enabled: boolean; source: string; tracks: MusicTrack[] }> {
     if (isDevLocalSession()) {

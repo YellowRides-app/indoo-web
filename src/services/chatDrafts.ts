@@ -72,3 +72,9 @@ export function useChatDraft(chatId: string): string {
     () => ""
   );
 }
+
+/** Signing out: unsent text must not stay in this browser. */
+export function clearAllChatDrafts(): void {
+  ensureLoaded();
+  for (const chatId of [...memoryCache.keys()]) clearChatDraft(chatId);
+}

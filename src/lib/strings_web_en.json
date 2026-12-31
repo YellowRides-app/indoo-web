@@ -386,6 +386,14 @@
   "web_terms_privacy": "Terms & Privacy Policy",
   "web_choose_language": "Choose language",
   "web_otp_resend_in": "Resend code in {time}",
+  "web_plan_autopay": "Set Up Autopay · {price}/month",
+  "web_plan_autopay_note": "{price} now, then every month until you cancel. Secure third-party payment.",
+  "web_plan_email": "Email for payment receipts",
+  "web_plan_email_invalid": "Enter a valid email address",
+  "web_plan_waiting": "Finish the payment in the tab that opened. This page updates by itself.",
+  "web_plan_check": "I've Paid",
+  "web_plan_phone_only": "Get this plan in the IndooChat phone app",
+  "web_two_step_forgot": "Forgot your PIN? Change or reset it in the IndooChat phone app.",
   "web_broadcast_lists": "Broadcast lists",
   "web_broadcast_explainer": "Send one message to many contacts at once. Each person gets it as a normal chat from you, and their replies come to you.",
   "web_broadcast_your_lists": "Your broadcast lists",
@@ -413,5 +421,7 @@
   "web_you_pick_setting": "Choose a setting on the left to open it here.",
   "web_updates_no_match": "No matching updates.",
   "web_updates_none": "No updates from your contacts yet.",
-  "web_updates_muted_hint": "Muted · tap to unmute"
+  "web_updates_muted_hint": "Muted · tap to unmute",
+  "web_plan_paypal": "Subscribe With PayPal · {price}/month",
+  "web_plan_paypal_note": "{price} now, then every month until you cancel. Secure payment by PayPal."
 }

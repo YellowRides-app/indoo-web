@@ -9,7 +9,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Check } from "lucide-react";
-import { Folder2, Lock1, Notification, NotificationBing, Trash, Add } from "iconsax-react";
+import {
+  Add,
+  ArrowRight3,
+  Folder2,
+  Lock1,
+  Notification,
+  NotificationBing,
+  ShieldTick,
+  Trash,
+} from "iconsax-react";
+import { SafetyNumberDialog } from "./SafetyNumberDialog";
 import { indooDb, type LocalChat, type LocalMessage } from "@/db/indooDb";
 import { chatService } from "@/services/chatService";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -267,26 +277,34 @@ export function disappearLabel(t: T, ttl?: number | null): string {
 export function DisappearingSheet({ chat, open, onClose }: { chat: LocalChat; open: boolean; onClose: () => void }) {
   const t = useT();
   const current = chat.disappearingTtl ?? 0;
+  const [saving, setSaving] = useState(false);
   const pick = async (ttl: number) => {
-    onClose();
-    await indooDb.chats.update(chat.id, { disappearingTtl: ttl });
-    chatService.setDisappearingMessages(chat.id, ttl).catch(() => undefined);
-    // Group-wide setting on the server, so every member's app applies it.
-    if (chat.kind === "group") {
-      chatService.updateGroup(chat.id, { disappearingMessagesTtl: ttl }).catch(() => undefined);
+    if (saving) return;
+    setSaving(true);
+    try {
+      await chatService.setDisappearingMessages(chat.id, ttl);
+      onClose();
+    } catch {
+      toast(t("profile_could_not_save_check_your"));
+    } finally {
+      setSaving(false);
     }
   };
   return (
     <InfoSheet open={open} onClose={onClose} title={t("disappear_title")}>
       <SheetHint>{t("disappear_hint")}</SheetHint>
+      <div role="group" aria-label={t("disappear_title")} aria-busy={saving}>
       {DISAPPEAR_OPTIONS.map((o) => (
         <SheetRow
           key={o.key}
           label={t(o.key)}
+          selected={o.ttl === current}
+          disabled={saving}
           trailing={o.ttl === current ? <Check className="h-5 w-5 text-[var(--primary)]" /> : null}
           onClick={() => pick(o.ttl)}
         />
       ))}
+      </div>
     </InfoSheet>
   );
 }
@@ -296,18 +314,39 @@ export function DisappearingSheet({ chat, open, onClose }: { chat: LocalChat; op
 export function SecuritySheet({
   open,
   onClose,
+  members,
 }: {
   open: boolean;
   onClose: () => void;
+  members: Array<{ userId: string; name: string }>;
 }) {
   const t = useT();
+  const [verify, setVerify] = useState<{ userId: string; name: string } | null>(null);
   return (
-    <InfoSheet open={open} onClose={onClose} title={t("profile_privacy")}>
-      <div className="flex justify-center pt-1">
-        <Lock1 size={44} color="var(--primary)" />
-      </div>
-      <p className="p-4 text-center text-[15px] text-[var(--text-primary)]">{t("chat_encryption_notice")}</p>
-    </InfoSheet>
+    <>
+      <InfoSheet open={open} onClose={onClose} title={t("profile_privacy")}>
+        <div className="flex justify-center pt-1">
+          <Lock1 size={44} color="var(--primary)" />
+        </div>
+        <p className="p-4 text-center text-[15px] text-[var(--text-primary)]">{t("chat_encryption_notice")}</p>
+        <p className="px-4 pb-1 pt-2 text-[14px] font-semibold text-[var(--text-secondary)]">{t("security_verify_members")}</p>
+        {members.map((m) => (
+          <SheetRow
+            key={m.userId}
+            icon={<ShieldTick size={22} color="currentColor" />}
+            label={m.name}
+            trailing={<ArrowRight3 size={16} color="var(--text-tertiary)" />}
+            onClick={() => setVerify(m)}
+          />
+        ))}
+      </InfoSheet>
+      <SafetyNumberDialog
+        open={verify !== null}
+        onClose={() => setVerify(null)}
+        userId={verify?.userId ?? ""}
+        userName={verify?.name ?? ""}
+      />
+    </>
   );
 }
 

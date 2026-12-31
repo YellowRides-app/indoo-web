@@ -1,4 +1,5 @@
 import { apiRequest, ApiError, isDevLocalSession } from "@/services/apiClient";
+import { pushDevRelayMessage } from "@/services/devRelaySync";
 import {
   getDevContactsList,
   getDevGroupInfo,
@@ -37,6 +38,7 @@ import {
   signalExtraOf,
 } from "@/services/messageCodec";
 import { signalService } from "@/services/signal/signalService";
+import { applyControl, applyControlMessage, isControlMessage, type MessageControl } from "@/services/messageControl";
 import { useAuthStore } from "@/store/useAuthStore";
 import { setUserReaction } from "@/lib/reactions";
 import { generateUuid } from "@/lib/utils";
@@ -73,6 +75,7 @@ function mapConversationToLocalChat(conv: ConversationDto, selfUserId: string): 
     subtitle: isGroup ? `${conv.members.length} members` : undefined,
     avatarUrl: conv.iconUrl || peerMember?.avatarThumbnailUrl || null,
     peerUserId: isGroup ? null : peerMember?.userId ?? null,
+    isPeerDeleted: !isGroup && (peerMember?.isDeleted ?? false),
     lastMessagePreview: preview,
     lastMessageAt,
     lastMessageSenderId: conv.lastMessageSenderId ?? null,
@@ -80,9 +83,31 @@ function mapConversationToLocalChat(conv: ConversationDto, selfUserId: string): 
     isPinned: selfMember?.isPinned ?? false,
     isMuted: selfMember?.isMuted ?? false,
     isArchived: selfMember?.isArchived ?? false,
-    disappearingTtl: selfMember?.disappearingMessagesTtl ?? null,
+    disappearingTtl: conv.disappearingMessagesTtl ?? selfMember?.disappearingMessagesTtl ?? 0,
     memberCount: conv.members.length,
     updatedAt: Date.now(),
+  };
+}
+
+/** Server conversation → chat row, keeping what only this browser knows. Saves the members' names too. */
+async function mergeConversation(conv: ConversationDto, selfId: string): Promise<LocalChat> {
+  const local = mapConversationToLocalChat(conv, selfId);
+  const existing = await indooDb.chats.get(local.id);
+  // Upsert peer contacts into Dexie
+  for (const m of conv.members) {
+    if (m.userId !== selfId) {
+      await indooDb.contacts.put({
+        userId: m.userId,
+        displayName: m.displayName || "IndooChat User",
+        avatarUrl: m.avatarThumbnailUrl ?? null,
+        updatedAt: Date.now(),
+      });
+    }
+  }
+  return {
+    ...existing,
+    ...local,
+    preferredTranslateLang: existing?.preferredTranslateLang ?? null,
   };
 }
 
@@ -91,7 +116,7 @@ const MAX_OUTBOX_RETRIES = 10;
 
 /** Per-chat "cleared before" mark, so a re-sync does not bring cleared history back. */
 const clearedKey = (chatId: string) => `indoochat-cleared-${chatId}`;
-function readClearedMark(chatId: string): { at: number; keepStarred: boolean } | null {
+export function readClearedMark(chatId: string): { at: number; keepStarred: boolean } | null {
   if (typeof localStorage === "undefined") return null;
   try {
     const raw = localStorage.getItem(clearedKey(chatId));
@@ -132,6 +157,12 @@ function sendReactionChange(conversationId: string, messageId: string, emoji: st
       reactionSync.queue(conversationId, messageId, emoji, added, (p) => wsClient.send(p));
     }
   );
+}
+
+/** What this browser keeps of a message it sends: a view-once photo or video leaves no link, key or caption. */
+function localMeta(meta: RichMessageMeta): RichMessageMeta {
+  if (meta.viewOnce) return { kind: "view_once", viewOnce: { video: meta.kind === "video", opened: false } };
+  return meta.uploading ? { ...meta, uploading: false } : meta;
 }
 
 let syncChatsInFlight: Promise<LocalChat[]> | null = null;
@@ -249,14 +280,38 @@ export const chatService = {
     return syncChatsInFlight;
   },
 
-  async syncMessages(chatId: string, kind: ChatKind = "direct"): Promise<LocalMessage[]> {
+  /** The newest [max] chats, page by page (syncChats reads the first 50). Throws when offline. */
+  async syncMoreChats(max: number): Promise<void> {
+    const selfId = useAuthStore.getState().user?.userId || "";
+    let cursor: string | null = null;
+    for (let read = 0; read < max; read += 50) {
+      const page: z.infer<typeof ConversationListResponseSchema> = await apiRequest(
+        `/conversations?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+        { method: "GET" },
+        ConversationListResponseSchema
+      );
+      const rows: LocalChat[] = [];
+      for (const conv of page.conversations) rows.push(await mergeConversation(conv, selfId));
+      await indooDb.chats.bulkPut(rows);
+      cursor = page.hasMore ? page.nextCursor ?? null : null;
+      if (!cursor) return;
+    }
+  },
+
+  /** Forgets when each chat was read, so the next account (or sign-in) reads them again. */
+  resetSyncTimes() {
+    lastSyncedMessagesAt.clear();
+  },
+
+  /** [recentIsFine]: reopening a chat read a moment ago uses the saved copy. */
+  async syncMessages(chatId: string, kind: ChatKind = "direct", recentIsFine = false): Promise<LocalMessage[]> {
     if (isDevLocalSession()) {
       return indooDb.messages.where("conversationId").equals(chatId).sortBy("createdAt");
     }
     const existingSync = syncMessagesInFlight.get(chatId);
     if (existingSync) return existingSync;
     const lastAt = lastSyncedMessagesAt.get(chatId) ?? 0;
-    if (Date.now() - lastAt < 8_000) {
+    if (recentIsFine && Date.now() - lastAt < 8_000) {
       return indooDb.messages.where("conversationId").equals(chatId).sortBy("createdAt");
     }
 
@@ -300,12 +355,12 @@ export const chatService = {
       );
       const rawItems = Array.isArray(res) ? res : res.items ?? [];
       const normalized: LocalMessage[] = [];
+      const controls: LocalMessage[] = [];
       for (const item of rawItems) {
         const parsed = RawMessageSchema.safeParse(item);
         if (parsed.success) {
-          normalized.push(
-            await applySignalToLocal(normalizeRestMessage(parsed.data), signalExtraOf(item))
-          );
+          const msg = await applySignalToLocal(normalizeRestMessage(parsed.data), signalExtraOf(item));
+          (isControlMessage(msg) ? controls : normalized).push(msg);
         }
       }
       if (normalized.length > 0) {
@@ -314,6 +369,8 @@ export const chatService = {
           .equals(chatId)
           .toArray();
         const existingById = new Map(existingMsgs.map((m) => [m.id, m]));
+        // A message from the phone's history is saved under the sender's client id.
+        const prevOf = (m: LocalMessage) => existingById.get(m.id) ?? existingById.get(m.clientMessageId);
 
         // Clean up confirmed optimistic IDs, outbox items, and stale duplicate pending rows
         for (const msg of normalized) {
@@ -342,10 +399,10 @@ export const chatService = {
             (msg) =>
               !cleared ||
               msg.createdAt > cleared.at ||
-              (cleared.keepStarred && (msg.isStarred || existingById.get(msg.id)?.isStarred))
+              (cleared.keepStarred && (msg.isStarred || prevOf(msg)?.isStarred))
           )
           .map((msg) => {
-            const prev = existingById.get(msg.id);
+            const prev = prevOf(msg);
             if (!prev) return msg;
             // History has no reactions/stars: keep what this browser already knows.
             return {
@@ -353,9 +410,20 @@ export const chatService = {
               status: Math.max(prev.status, msg.status),
               reactions: msg.reactions ?? prev.reactions,
               isStarred: msg.isStarred ?? prev.isStarred,
+              isDeleted: msg.isDeleted || prev.isDeleted,
+              isEdited: msg.isEdited || prev.isEdited,
+              senderName: msg.senderName ?? prev.senderName,
+              editedAt: msg.editedAt ?? prev.editedAt,
+              disappearingAt: msg.disappearingAt ?? prev.disappearingAt,
+              ...(msg.meta && prev.meta?.pinnedAt ? { meta: { ...msg.meta, pinnedAt: prev.meta.pinnedAt } } : {}),
             };
           });
         if (merged.length > 0) await indooDb.messages.bulkPut(merged);
+      }
+      // Oldest first: an edit after an edit must win.
+      for (const c of controls.sort((a, b) => a.createdAt - b.createdAt)) {
+        await indooDb.messages.delete(c.id);
+        await applyControlMessage(c);
       }
       lastSyncedMessagesAt.set(chatId, Date.now());
     } catch {
@@ -477,10 +545,12 @@ export const chatService = {
         );
       }
     }
-    const cleanMeta: RichMessageMeta = meta.uploading ? { ...meta, uploading: false } : meta;
+    const cleanMeta: RichMessageMeta = localMeta(meta);
     const ciphertext = signalOut ? signalOut.ciphertext : encodeRichPayload(cleanMeta);
     const decodedText = signalOut ? previewForMeta(cleanMeta) : decodeRichPayload(ciphertext).decodedText;
     const now = existingOpt?.createdAt ?? Date.now();
+    const timer = options?.kind === "channel" ? 0 :
+      (await indooDb.chats.get(chatId))?.disappearingTtl ?? 0;
 
     const optimistic: LocalMessage = {
       id: clientMessageId,
@@ -498,6 +568,7 @@ export const chatService = {
       status: devLocal ? 1 : -1, // delivered in local dev, pending otherwise
       bucket: 0,
       createdAt: now,
+      disappearingAt: timer > 0 ? now + timer * 1000 : null,
     };
 
     await indooDb.messages.put(optimistic);
@@ -509,6 +580,27 @@ export const chatService = {
     });
 
     if (devLocal) {
+      const targetChat = await indooDb.chats.get(chatId);
+      const targetPeer =
+        targetChat?.peerUserId === "dev-mahi" || targetChat?.title === "Mahi"
+          ? "dev-mahi"
+          : targetChat?.peerUserId === "peer-dummy" || targetChat?.title === "Dummy User"
+            ? "peer-dummy"
+            : null;
+      if (targetChat?.kind === "direct" && targetPeer) {
+        const sender = useAuthStore.getState().user;
+        void pushDevRelayMessage({
+          id: clientMessageId,
+          clientMessageId,
+          fromUserId: selfId,
+          fromName: sender?.displayName || (selfId === "dev-mahi" ? "Mahi" : "Dummy User"),
+          toUserId: targetPeer,
+          contentType: cleanMeta.kind,
+          decodedText,
+          meta: cleanMeta as unknown as Record<string, unknown>,
+          createdAt: now,
+        });
+      }
       return optimistic;
     }
 
@@ -599,6 +691,7 @@ export const chatService = {
         ...optimistic,
         id: serverId,
         bucket: parsed.success ? parsed.data.bucket : 0,
+        disappearingAt: (parsed.success ? parsed.data.disappearing_at : null) ?? optimistic.disappearingAt,
         status: Math.max(existingConfirmed?.status ?? 0, parsed.success ? parsed.data.status : 0),
       };
 
@@ -759,54 +852,58 @@ export const chatService = {
     return !after || after.status !== -2;
   },
 
-  async editMessage(conversationId: string, message: LocalMessage, newText: string, translationMeta?: { translatedFrom?: string; translatedTo?: string; originalText?: string }): Promise<void> {
-    const nextMeta: RichMessageMeta = {
-      ...(message.meta ?? { kind: "text" }),
-      kind: message.meta?.kind ?? "text",
-      text: newText,
-      ...(translationMeta ?? {}),
-    };
-    const newCiphertext = encodeRichPayload(nextMeta);
-    const editedAt = new Date().toISOString();
+  /** Sends an edit / delete encrypted like any message, then applies it here: never on one side only. */
+  async sendControl(conversationId: string, control: MessageControl): Promise<void> {
+    const selfId = useAuthStore.getState().user?.userId || "me";
+    if (!isDevLocalSession()) {
+      const chat = await indooDb.chats.get(conversationId);
+      // "ctl-" tells the server not to push a notification for it.
+      const clientMessageId = `ctl-${generateUuid()}`;
+      const meta: RichMessageMeta = { kind: "control", control };
+      const out =
+        chat?.kind === "group"
+          ? await signalService.encryptGroupOutgoing({ conversationId, clientMessageId, meta })
+          : chat?.peerUserId
+            ? await signalService.encryptOutgoing({ peerId: chat.peerUserId, conversationId, clientMessageId, meta })
+            : null;
+      if (!out) throw new Error("Control message could not be encrypted");
+      await apiRequest(`/chats/${encodeURIComponent(conversationId)}/messages`, {
+        method: "POST",
+        body: {
+          ciphertext: out.ciphertext,
+          message_type: 2,
+          client_message_id: clientMessageId,
+          deviceCiphertexts: out.deviceCiphertexts,
+        },
+      });
+      await signalService.markControlDone(clientMessageId);
+    }
+    await applyControl(conversationId, selfId, control);
+  },
 
-    await indooDb.messages.update(message.id, {
-      ciphertext: newCiphertext,
-      decodedText: newText,
-      meta: nextMeta,
-      editedAt,
-      isEdited: true,
-    });
-
-    if (isDevLocalSession()) return;
-
-    await apiRequest(
-      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(message.id)}`,
-      {
-        method: "PUT",
-        body: { newCiphertext },
-      }
-    );
+  async editMessage(conversationId: string, message: LocalMessage, newText: string): Promise<void> {
+    const text = newText.trim();
+    if (!text || text === message.decodedText) return;
+    await this.sendControl(conversationId, { ctl: "edit", target: message.clientMessageId || message.id, text });
   },
 
   async deleteMessage(conversationId: string, messageId: string, deleteFor: "me" | "everyone") {
-    if (deleteFor === "me") {
-      await indooDb.messages.delete(messageId);
-    } else {
-      await indooDb.messages.update(messageId, {
-        isDeleted: true,
-        decodedText: "This message was deleted",
-      });
+    if (deleteFor === "everyone") {
+      const message = await indooDb.messages.get(messageId);
+      if (message) await this.sendControl(conversationId, { ctl: "revoke", target: message.clientMessageId || message.id });
+      return;
     }
+    await indooDb.messages.delete(messageId);
     if (isDevLocalSession()) return;
     await apiRequest(
-      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}?deleteFor=${deleteFor}`,
+      `/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}?deleteFor=me`,
       { method: "DELETE" }
     ).catch(() => undefined);
   },
 
   async forwardMessage(sourceConversationId: string, message: LocalMessage, targetConversationIds: string[]) {
-    if (message.meta?.viewOnce || message.meta?.isViewOnce) {
-      throw new Error("View-once messages cannot be forwarded.");
+    if (message.contentType === "view_once" || message.meta?.viewOnce) {
+      throw new Error("View once messages cannot be forwarded");
     }
     const maxTargets = (message.meta?.forwardCount ?? 0) >= 5 ? 1 : 5;
     const targets = targetConversationIds.slice(0, maxTargets);
@@ -1346,12 +1443,16 @@ export const chatService = {
   },
 
   async setDisappearingMessages(conversationId: string, ttlSeconds: number) {
-    await indooDb.chats.update(conversationId, { disappearingTtl: ttlSeconds });
-    if (isDevLocalSession()) return { ttlSeconds };
-    return apiRequest(`/chats/${encodeURIComponent(conversationId)}/disappearing-messages`, {
+    if (isDevLocalSession()) {
+      await indooDb.chats.update(conversationId, { disappearingTtl: ttlSeconds });
+      return { ttlSeconds };
+    }
+    const result = await apiRequest(`/chats/${encodeURIComponent(conversationId)}/disappearing-messages`, {
       method: "PUT",
       body: { ttlSeconds },
     });
+    await indooDb.chats.update(conversationId, { disappearingTtl: ttlSeconds });
+    return result;
   },
 
   async setChatLanguage(conversationId: string, targetLang: string | null) {
@@ -1578,7 +1679,12 @@ export const chatService = {
       | { scope: "group"; groupId: string },
     reason: string,
     description?: string,
-    evidence?: { evidenceText: string; evidenceConsent: true }
+    evidence?: {
+      evidenceText?: string;
+      evidenceConsent: true;
+      evidenceMediaId?: string;
+      evidenceImage?: string;
+    }
   ) {
     if (target.scope === "user") {
       return apiRequest(`/users/${encodeURIComponent(target.userId)}/report`, {

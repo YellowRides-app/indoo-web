@@ -53,7 +53,7 @@ function splitContent(messages: LocalMessage[]) {
   const docs: LocalMessage[] = [];
   for (const m of sorted) {
     const meta = m.meta;
-    if (meta?.viewOnce || meta?.isViewOnce) continue;
+    if (meta?.viewOnce) continue;
     switch (m.contentType) {
       case "image":
       case "video":
@@ -315,6 +315,7 @@ export function ChatMediaScreen({
               return (
                 <button
                   key={m.id}
+                  aria-label={t("web_a11y_open_media", undefined, "Open media")}
                   type="button"
                   onClick={() => {
                     if (selectMode) {

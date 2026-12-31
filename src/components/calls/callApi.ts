@@ -6,6 +6,7 @@
  * web's existing callService + CallModal plumbing.
  */
 import { ApiError, apiRequest, isDevLocalSession } from "@/services/apiClient";
+import { pushDevRelayCall } from "@/services/devRelaySync";
 import { callService } from "@/services/callService";
 import { useChatStore } from "@/store/useChatStore";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -227,8 +228,10 @@ export async function startOneToOneCall(peer: CallPeer, type: CallMediaType) {
   if (useChatStore.getState().activeCall) return;
   setCallMinimized(false);
   if (isDevLocalSession()) {
+    const callId = `dev-call-${generateUuid()}`;
+    const me = useAuthStore.getState().user;
     setActiveCall({
-      callId: `dev-call-${generateUuid()}`,
+      callId,
       peerId: peer.userId,
       peerName: peer.name,
       peerAvatarUrl: peer.avatarUrl,
@@ -237,6 +240,16 @@ export async function startOneToOneCall(peer: CallPeer, type: CallMediaType) {
       status: "ringing",
       transport: "mesh",
     });
+    if (peer.userId === "peer-dummy" || peer.userId === "dev-mahi" || peer.name === "Dummy User") {
+      void pushDevRelayCall({
+        id: callId,
+        fromUserId: me?.userId || "dev-mahi",
+        fromName: me?.displayName || "Mahi",
+        toUserId: peer.userId === "dev-mahi" ? "dev-mahi" : "peer-dummy",
+        callType,
+        status: "ringing",
+      });
+    }
     return;
   }
   try {
@@ -293,20 +306,42 @@ export async function startOneToOneCall(peer: CallPeer, type: CallMediaType) {
 
 /** Phone-path call actions (`/calls/{id}/accept|reject|cancel|end`). */
 export const phoneCallApi = {
-  accept: (callId: string) =>
-    apiRequest<{ call?: Raw; join?: { provider?: string; token?: string; livekitUrl?: string } }>(
+  accept: async (callId: string) => {
+    if (isDevLocalSession() || callId.startsWith("dev-call-")) {
+      await pushDevRelayCall({ id: callId, status: "accepted" });
+      return {};
+    }
+    return apiRequest<{ call?: Raw; join?: { provider?: string; token?: string; livekitUrl?: string } }>(
       `/calls/${encodeURIComponent(callId)}/accept`,
       { method: "POST" }
-    ),
-  reject: (callId: string) => apiRequest(`/calls/${encodeURIComponent(callId)}/reject`, { method: "POST" }),
-  cancel: (callId: string) => apiRequest(`/calls/${encodeURIComponent(callId)}/cancel`, { method: "POST" }),
+    );
+  },
+  reject: async (callId: string) => {
+    if (isDevLocalSession() || callId.startsWith("dev-call-")) {
+      await pushDevRelayCall({ id: callId, status: "rejected" });
+      return {};
+    }
+    return apiRequest(`/calls/${encodeURIComponent(callId)}/reject`, { method: "POST" });
+  },
+  cancel: async (callId: string) => {
+    if (isDevLocalSession() || callId.startsWith("dev-call-")) {
+      await pushDevRelayCall({ id: callId, status: "ended" });
+      return {};
+    }
+    return apiRequest(`/calls/${encodeURIComponent(callId)}/cancel`, { method: "POST" });
+  },
   token: (callId: string) =>
     apiRequest<{ provider?: string; token?: string; livekitUrl?: string }>(
       `/calls/${encodeURIComponent(callId)}/token`,
       { method: "POST" }
     ),
-  end: (callId: string, failed = false) =>
-    apiRequest(`/calls/${encodeURIComponent(callId)}/end`, { method: "POST", body: failed ? { reason: "failed" } : {} }),
+  end: async (callId: string, failed = false) => {
+    if (isDevLocalSession() || callId.startsWith("dev-call-")) {
+      await pushDevRelayCall({ id: callId, status: "ended" });
+      return {};
+    }
+    return apiRequest(`/calls/${encodeURIComponent(callId)}/end`, { method: "POST", body: failed ? { reason: "failed" } : {} });
+  },
   get: (callId: string) =>
     apiRequest<Raw>(`/calls/${encodeURIComponent(callId)}`, { method: "GET" }),
 };

@@ -16,6 +16,7 @@ import { isDevLocalSession } from "@/services/apiClient";
 import { chatService } from "@/services/chatService";
 import { userService } from "@/services/userService";
 import { signalService } from "@/services/signal/signalService";
+import { useDevRelaySync } from "@/services/devRelaySync";
 import { TermsDialog } from "@/components/safety/TermsDialog";
 import { NotificationPrompt } from "@/components/settings/NotificationPrompt";
 
@@ -36,6 +37,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const accessToken = useAuthStore((s) => s.accessToken);
   const userId = useAuthStore((s) => s.user?.userId);
   const isHydrated = useAuthStore((s) => s.isHydrated);
+  useDevRelaySync(isHydrated && Boolean(accessToken));
   const hydrateTheme = useThemeStore((s) => s.hydrateTheme);
   const hydrateTranslationPrefs = useChatStore((s) => s.hydrateTranslationPrefs);
   const sessionReplacedNotice = useChatStore((s) => s.sessionReplacedNotice);

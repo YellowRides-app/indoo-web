@@ -23,6 +23,8 @@ export interface E2eeMediaInfo {
   ext?: string;
   /** base64 key of the video thumbnail */
   tk?: string;
+  /** base64 JPEG, ~20 px: shown blurred until the file is here (media_preview.dart) */
+  p?: string;
 }
 
 function toB64(bytes: Uint8Array): string {
@@ -101,6 +103,23 @@ function authHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+/** Like MediaPreview on the phone. Best effort: undefined if it can't be made. */
+async function tinyPreview(image: Blob): Promise<string | undefined> {
+  try {
+    const bmp = await createImageBitmap(image);
+    const scale = Math.min(1, 20 / Math.min(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    canvas.getContext("2d")?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    const b64 = canvas.toDataURL("image/jpeg", 0.4).split(",")[1];
+    return b64 && b64.length <= 1400 ? b64 : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Encrypts in the browser and uploads only the ciphertext. */
 export async function uploadEncryptedMedia(
   file: Blob,
@@ -150,9 +169,33 @@ function onOwnServer(url: string): string {
   return m ? `${GATEWAY_BASE_URL}/media/${m[1]}/raw` : url;
 }
 
+/**
+ * The still encrypted bytes of an upload on our own server. Null when the file
+ * can't come any more; throws when a later try may work.
+ */
+export async function downloadSealedMedia(url: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  const own = onOwnServer(url);
+  if (own === url) return null;
+  let res = await fetch(own, { headers: authHeaders() });
+  if (res.status === 401) {
+    await attemptTokenRefresh().catch(() => null);
+    res = await fetch(own, { headers: authHeaders() });
+  }
+  if ([400, 403, 404, 410].includes(res.status)) return null;
+  if (!res.ok) throw new Error(`Media download failed (${res.status})`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 const E2EE_RAW_CACHE_NAME = "indoochat-e2ee-raw-v1";
 const decrypted = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();
+
+/** Signing out: drops the downloaded (still encrypted) files and the decrypted ones in memory. */
+export async function clearSavedChatMedia(): Promise<void> {
+  decrypted.forEach((objectUrl) => URL.revokeObjectURL(objectUrl));
+  decrypted.clear();
+  if (typeof caches !== "undefined") await caches.delete(E2EE_RAW_CACHE_NAME).catch(() => false);
+}
 
 async function loadDecrypted(url: string, keyB64: string, mime: string): Promise<string> {
   const cached = decrypted.get(url);
@@ -273,6 +316,9 @@ export async function uploadChatMedia(
     const guess = Object.entries(MIME_BY_EXT).find(([, m]) => m === mime)?.[0];
     if (guess) name = `${name}.${guess}`;
   }
-  const up = await uploadEncryptedMedia(blob, name);
-  return { ...up, mimeType: mime, fileSize: blob.size };
+  const [up, p] = await Promise.all([
+    uploadEncryptedMedia(blob, name),
+    mime.startsWith("image/") ? tinyPreview(blob) : undefined,
+  ]);
+  return { ...up, e2ee: p ? { ...up.e2ee, p } : up.e2ee, mimeType: mime, fileSize: blob.size };
 }

@@ -375,6 +375,20 @@ export default function LoginPage() {
       }
       await indooDb.chats.bulkPut([
         {
+          id: "dev-chat-dummy",
+          kind: "direct",
+          title: "Dummy User",
+          peerUserId: "peer-dummy",
+          lastMessagePreview: "Hi Mahi! Ready for two-way test.",
+          lastMessageAt: now - 15_000,
+          lastMessageSenderId: "peer-dummy",
+          unreadCount: 0,
+          isPinned: true,
+          isMuted: false,
+          isArchived: false,
+          updatedAt: now,
+        },
+        {
           id: "dev-chat-1",
           kind: "direct",
           title: "Aarav",
@@ -481,6 +495,66 @@ export default function LoginPage() {
       setBusy(false);
     }
   };
+
+  const onDevDummyLogin = useCallback(async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const now = Date.now();
+      const auth = useAuthStore.getState();
+      auth.setKeepSignedIn(true);
+      auth.setTokens("dev-dummy-token", "");
+      auth.setUser({
+        userId: "peer-dummy",
+        displayName: "Dummy User",
+        phone: "+91 98000 12345",
+        about: "Testing IndooChat",
+        preferredLang: "en",
+        avatarUrl: null,
+        avatarThumbnailUrl: null,
+        isProfileComplete: true,
+        lastSeenPrivacy: "contacts",
+        onlinePrivacy: "contacts",
+        aboutPrivacy: "everyone",
+        profilePhotoPrivacy: "everyone",
+        readReceiptsEnabled: true,
+      });
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("indoochat-cache-owner", "peer-dummy");
+      }
+      await indooDb.chats.bulkPut([
+        {
+          id: "dev-chat-mahi",
+          kind: "direct",
+          title: "Mahi",
+          peerUserId: "dev-mahi",
+          lastMessagePreview: "Testing live chat & calls with Dummy User",
+          lastMessageAt: now - 20_000,
+          lastMessageSenderId: "dev-mahi",
+          unreadCount: 0,
+          isPinned: true,
+          isMuted: false,
+          isArchived: false,
+          updatedAt: now,
+        },
+      ]);
+      useChatStore.getState().setActiveChatId("dev-chat-mahi");
+      router.replace("/chat");
+    } finally {
+      setBusy(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production") return;
+    if (!isHydrated || accessToken) return;
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("dev") === "dummy") {
+        void onDevDummyLogin();
+      }
+    }
+  }, [isHydrated, accessToken, onDevDummyLogin]);
 
   if (!isHydrated || (accessToken && step !== "profile")) {
     return <AppLoading />;
@@ -849,14 +923,24 @@ export default function LoginPage() {
           )}
           <div className="flex flex-wrap items-center gap-4">
             {process.env.NODE_ENV !== "production" && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void onDevMahiLogin()}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] px-4 py-1.5 text-[14px] font-semibold text-[var(--primary)] transition hover:bg-[var(--chatlist-active)] disabled:opacity-50"
-              >
-                Dev Mahi
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onDevMahiLogin()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] px-4 py-1.5 text-[14px] font-semibold text-[var(--primary)] transition hover:bg-[var(--chatlist-active)] disabled:opacity-50"
+                >
+                  Dev Mahi
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onDevDummyLogin()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--appbar-border)] bg-[var(--bg-secondary)] px-4 py-1.5 text-[14px] font-semibold text-[var(--primary)] transition hover:bg-[var(--chatlist-active)] disabled:opacity-50"
+                >
+                  Dev Dummy
+                </button>
+              </>
             )}
             <button
               type="button"

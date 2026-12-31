@@ -52,7 +52,7 @@ export function ForwardModal({
   };
 
   if (!messages || messages.length === 0) return null;
-  const forwardable = messages.filter((m) => !m.meta?.viewOnce && !m.meta?.isViewOnce);
+  const forwardable = messages.filter((m) => !m.meta?.viewOnce);
   const first = forwardable[0] ?? messages[0];
   const hasOftenForwarded = forwardable.some((m) => (m.meta?.forwardCount ?? 0) >= 5);
   const dynamicLimit =
