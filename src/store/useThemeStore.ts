@@ -12,6 +12,7 @@ export type AppTheme = "light" | "dark";
 
 const THEME_STORAGE_KEY = "indoochat-theme";
 const COLLECTION_STORAGE_KEY = "indoochat-theme-collection";
+const BRAND_MIGRATED_KEY = "indoochat-brand-colours-v1";
 const BRIGHTNESS_STORAGE_KEY = "indoochat-brightness-mode";
 const DARK_PRESET_STORAGE_KEY = "indoochat-dark-preset";
 
@@ -50,7 +51,7 @@ let systemMediaListenerAttached = false;
 export const useThemeStore = create<ThemeState>((set, get) => ({
   theme: "light",
   brightnessMode: "light",
-  collectionId: "serene_blue",
+  collectionId: "indoo",
   darkPreset: "serene_blue_dark",
 
   setTheme: (theme) => {
@@ -85,18 +86,28 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
 
   hydrateTheme: () => {
-    let collectionId = "serene_blue";
+    let collectionId = "indoo";
     let brightnessMode: BrightnessMode = "light";
     let darkPreset: DarkPreset = "serene_blue_dark";
 
     if (typeof window !== "undefined") {
       try {
         const storedCollection = localStorage.getItem(COLLECTION_STORAGE_KEY);
+        const migrated = localStorage.getItem(BRAND_MIGRATED_KEY);
         const storedBrightness = localStorage.getItem(BRIGHTNESS_STORAGE_KEY);
         const storedPreset = localStorage.getItem(DARK_PRESET_STORAGE_KEY);
         const legacyTheme = localStorage.getItem(THEME_STORAGE_KEY);
 
-        if (storedCollection) collectionId = storedCollection;
+        if (storedCollection) {
+          if (!migrated && storedCollection === "serene_blue") {
+            collectionId = "indoo";
+          } else {
+            collectionId = storedCollection;
+          }
+        }
+        if (!migrated) {
+          localStorage.setItem(BRAND_MIGRATED_KEY, "1");
+        }
         if (
           storedBrightness === "light" ||
           storedBrightness === "dark" ||

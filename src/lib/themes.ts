@@ -14,7 +14,8 @@ export interface ThemeCollection {
 }
 
 export const THEME_CATALOG: readonly ThemeCollection[] = [
-  { id: "serene_blue", name: "Indoo Emerald", ink: "#0B6E69", glow: "#F4A62A", canvas: "#E8EEF0" },
+  { id: "indoo", name: "IndooChat", ink: "#0B6E69", glow: "#F4A62A", canvas: "#E8EEF0" },
+  { id: "serene_blue", name: "Signature Blue", ink: "#245EDB", glow: "#8AB4FF", canvas: "#EFF3F8" },
   { id: "emerald", name: "Emerald", ink: "#087354", glow: "#65DBB3", canvas: "#EDF7F2" },
   { id: "violet", name: "Violet", ink: "#6D38C5", glow: "#C6A3FF", canvas: "#F4EFFB" },
   { id: "rose", name: "Rose", ink: "#B62E61", glow: "#FFA1C2", canvas: "#FCF0F5" },
@@ -207,7 +208,7 @@ function applyCollectionVars(
     root.style.setProperty("--on-primary", onP);
     root.style.setProperty("--send-btn-icon", onP);
     root.style.setProperty("--unread-text", onP);
-    if (collectionId === "serene_blue") return;
+    if (row.id === "indoo") return;
   } else if (dark && darkPreset === "amoled") {
     root.style.setProperty("--bg-primary", "#0A0A0A");
     root.style.setProperty("--appbar-bg", "#0A0A0A");
@@ -238,10 +239,10 @@ function applyCollectionVars(
     root.style.setProperty("--on-primary", onP);
     root.style.setProperty("--send-btn-icon", onP);
     root.style.setProperty("--unread-text", onP);
-    if (collectionId === "serene_blue") return;
+    if (row.id === "indoo") return;
   }
 
-  if (row.id === "serene_blue") {
+  if (row.id === "indoo") {
     return;
   }
 
@@ -274,8 +275,27 @@ function applyCollectionVars(
     root.style.setProperty("--primary-light", row.glow);
     root.style.setProperty("--primary-dark", row.ink);
     if (darkPreset === "serene_blue_dark") {
-      root.style.setProperty("--bubble-out-bg", mix(row.ink, "#000000", 0.22));
-      root.style.setProperty("--bg-tertiary", mix(row.ink, "#080F18", 0.93));
+      root.style.setProperty(
+        "--bubble-out-bg",
+        row.id === "serene_blue" ? "#1A4570" : mix(row.ink, "#000000", 0.22)
+      );
+      root.style.setProperty(
+        "--bg-tertiary",
+        row.id === "serene_blue" ? "#0A0F14" : mix(row.ink, "#080F18", 0.93)
+      );
+      if (row.id === "serene_blue") {
+        root.style.setProperty("--bg-primary", "#101923");
+        root.style.setProperty("--appbar-bg", "#101923");
+        root.style.setProperty("--inputbar-bg", "#101923");
+        root.style.setProperty("--nav-bg", "#101923");
+        root.style.setProperty("--chatlist-bg", "#101923");
+        root.style.setProperty("--chatlist-item-bg", "#101923");
+        root.style.setProperty("--bg-secondary", "#1A2735");
+        root.style.setProperty("--bg-input", "#1A2735");
+        root.style.setProperty("--input-field-bg", "#1A2735");
+        root.style.setProperty("--chatlist-active", "#1A2735");
+        root.style.setProperty("--chatlist-divider", "#26384A");
+      }
       root.style.setProperty("--pattern-opacity", ".035");
     }
   } else {

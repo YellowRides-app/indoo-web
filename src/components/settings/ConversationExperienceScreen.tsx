@@ -36,10 +36,15 @@ import { SettingsScaffold, Switch } from "./ui";
 
 /** Light / night colours of a palette card (ThemeCatalog collection). */
 function palette(row: (typeof THEME_CATALOG)[number], dark: boolean) {
-  if (row.id === "serene_blue") {
+  if (row.id === "indoo") {
     return dark
       ? { bg: "#0E161A", bubbleIn: "#073B4C", bubbleOut: "#0B6E69", text: "#E8EEF0", primary: "#F4A62A" }
       : { bg: "#E8EEF0", bubbleIn: "#FFFFFF", bubbleOut: "#0B6E69", text: "#0E161A", primary: "#0B6E69" };
+  }
+  if (row.id === "serene_blue") {
+    return dark
+      ? { bg: "#101923", bubbleIn: "#1A2735", bubbleOut: "#1A4570", text: "#E8EDF2", primary: "#8AB4FF" }
+      : { bg: "#EFF3F8", bubbleIn: "#FFFFFF", bubbleOut: "#245EDB", text: "#17243B", primary: "#245EDB" };
   }
   return dark
     ? { bg: mix(row.ink, "#080F18", 0.93), bubbleIn: "#1C2735", bubbleOut: mix(row.ink, "#000000", 0.22), text: "#E8EDF4", primary: row.glow }
@@ -52,7 +57,7 @@ function SectionHeader({ title }: { title: string }) {
   );
 }
 
-/** Shared horizontal strip of the 12 Theme Collections (`THEME_CATALOG`). */
+/** Shared horizontal strip of the 13 Theme Collections (`THEME_CATALOG`). */
 export function ThemeCollectionsStrip() {
   const t = useT();
   const collectionId = useThemeStore((s) => s.collectionId);
