@@ -32,7 +32,7 @@ import {
   useChatTheme,
   type ChatTheme,
 } from "./chatTheme";
-import { SettingsScaffold, Switch } from "./ui";
+import { SettingsScaffold } from "./ui";
 
 /** Light / night colours of a palette card (ThemeCatalog collection). */
 function palette(row: (typeof THEME_CATALOG)[number], dark: boolean) {
@@ -252,13 +252,13 @@ export function ConversationExperienceScreen() {
     steadyBar: t("chat_open_steady"),
   };
   const reactionNames: Record<ReactionStyle, string> = {
+    normal: t("animation_style_normal"),
+    udaan: t("reaction_style_udaan"),
     mix: t("reaction_style_mix"),
     dori: t("reaction_style_dori"),
     moti: t("reaction_style_moti"),
     jhaanki: t("reaction_style_jhaanki"),
-    udaan: t("reaction_style_udaan"),
     patang: t("reaction_style_patang"),
-    normal: t("animation_style_normal"),
   };
   const voiceNames: Record<VoiceStyle, string> = {
     normal: t("animation_style_normal"),
@@ -298,14 +298,14 @@ export function ConversationExperienceScreen() {
             <SceneWallpaperCanvas
               scene={previewTheme.value as WallpaperSceneId}
               dark={isDark}
-              animated={anim.animatedWallpapers}
+              animated
             />
           ) : (
             <div
               className={cn(
                 "absolute inset-0",
                 previewTheme.type === "pattern" && previewTheme.value === "default" && "chat-canvas",
-                anim.animatedWallpapers && previewTheme.type === "gradient" && "indoo-wallpaper-animated"
+                previewTheme.type === "gradient" && "indoo-wallpaper-animated"
               )}
               style={chatWallpaperStyle(previewTheme)}
             />
@@ -427,11 +427,6 @@ export function ConversationExperienceScreen() {
               </div>
             );
           })}
-          <div className="ms-12 h-px bg-[color-mix(in_srgb,var(--chatlist-divider)_10%,transparent)]" />
-          <div className="flex items-center justify-between px-4 py-3.5">
-            <span className="text-[15px] font-medium text-[var(--text-primary)]">{t("profile_animated_wallpapers")}</span>
-            <Switch checked={anim.animatedWallpapers} onChange={(v) => anim.setPref("animatedWallpapers", v)} label={t("profile_animated_wallpapers")} />
-          </div>
         </div>
 
         {/* WALLPAPER DIMMING */}
@@ -480,7 +475,7 @@ export function ConversationExperienceScreen() {
                     <SceneWallpaperCanvas
                       scene={preset.wallpaper.value as WallpaperSceneId}
                       dark={isDark}
-                      animated={anim.animatedWallpapers}
+                      animated
                     />
                   </span>
                   {selected && (

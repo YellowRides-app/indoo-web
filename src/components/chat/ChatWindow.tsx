@@ -112,7 +112,6 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   const setLockedInboxUnlocked = useChatStore((s) => s.setLockedInboxUnlocked);
   const showToast = useChatStore((s) => s.showToast);
   const { theme: wallpaper, hasOwn: hasOwnWallpaper } = useChatWallpaper(chatId);
-  const animatedWallpapers = useAnimationPrefs((s) => s.animatedWallpapers);
   const chatOpenStyle = useAnimationPrefs((s) => s.chatOpenStyle);
   const reactionStyle = useAnimationPrefs((s) => s.reactionStyle);
   const reactionSound = useAnimationPrefs((s) => s.reactionSound);
@@ -832,14 +831,14 @@ export function ChatWindow({ chatId }: { chatId: string }) {
           <SceneWallpaperCanvas
             scene={wallpaper.value as WallpaperSceneId}
             dark={isDarkTheme}
-            animated={animatedWallpapers}
+            animated
           />
         ) : (
           <div
             className={cn(
               "absolute inset-0",
               !wallStyle && "chat-canvas",
-              animatedWallpapers && wallpaper.type === "gradient" && "indoo-wallpaper-animated"
+              wallpaper.type === "gradient" && "indoo-wallpaper-animated"
             )}
             style={wallStyle}
           />

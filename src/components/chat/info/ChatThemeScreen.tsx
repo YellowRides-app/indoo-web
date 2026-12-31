@@ -16,7 +16,6 @@ import {
   sameWallpaper,
   type ChatTheme,
 } from "@/components/settings/chatTheme";
-import { useAnimationPrefs } from "@/components/settings/animationPrefs";
 import { SceneWallpaperCanvas, type WallpaperSceneId } from "@/components/settings/SceneWallpaper";
 import { useChatWallpaper, useConversationTheme } from "@/components/chat/chatWallpaper";
 import { ThemeCollectionsStrip } from "@/components/settings/ConversationExperienceScreen";
@@ -62,7 +61,6 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
   const darkPreset = useThemeStore((s) => s.darkPreset);
   const isDark = useThemeStore((s) => s.theme === "dark");
   const defaultBubbleBg = defaultBubbleOutColor(collectionId, isDark, darkPreset);
-  const animatedWallpapers = useAnimationPrefs((s) => s.animatedWallpapers);
   const { theme: chatTheme } = useChatWallpaper(chatId);
   const setTheme = useConversationTheme((s) => s.setTheme);
   const resetToGlobal = useConversationTheme((s) => s.resetToGlobal);
@@ -98,14 +96,14 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
             <SceneWallpaperCanvas
               scene={previewTheme.value as WallpaperSceneId}
               dark={isDark}
-              animated={animatedWallpapers}
+              animated
             />
           ) : (
             <div
               className={cn(
                 "absolute inset-0",
                 previewTheme.type === "pattern" && previewTheme.value === "default" && "chat-canvas",
-                animatedWallpapers && previewTheme.type === "gradient" && "indoo-wallpaper-animated"
+                previewTheme.type === "gradient" && "indoo-wallpaper-animated"
               )}
               style={chatWallpaperStyle(previewTheme)}
             />
@@ -200,7 +198,7 @@ export function ChatThemeScreen({ chatId, onBack }: { chatId: string; onBack: ()
                     <SceneWallpaperCanvas
                       scene={preset.wallpaper.value as WallpaperSceneId}
                       dark={isDark}
-                      animated={animatedWallpapers}
+                      animated
                     />
                   </span>
                   {selected && (

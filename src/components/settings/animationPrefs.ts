@@ -35,7 +35,6 @@ interface AnimationPrefsState {
   onceStyle: OnceStyle;
   onceSound: SoundLevel;
   photoStyle: PhotoStyle;
-  animatedWallpapers: boolean;
   hydrated: boolean;
   hydrate: () => void;
   setPref: <K extends keyof Omit<AnimationPrefsState, "hydrated" | "hydrate" | "setPref">>(
@@ -54,7 +53,6 @@ const DEFAULTS = {
   onceStyle: "normal" as OnceStyle,
   onceSound: "soft" as SoundLevel,
   photoStyle: "chitra" as PhotoStyle,
-  animatedWallpapers: true,
 };
 
 function readStored(): Partial<typeof DEFAULTS> {
@@ -91,7 +89,6 @@ export const useAnimationPrefs = create<AnimationPrefsState>((set, get) => ({
             onceStyle: s.onceStyle,
             onceSound: s.onceSound,
             photoStyle: s.photoStyle,
-            animatedWallpapers: s.animatedWallpapers,
           })
         );
       } catch {
