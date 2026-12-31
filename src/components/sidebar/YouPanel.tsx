@@ -136,7 +136,6 @@ export function YouPanel() {
   ];
   const secondary: Item[] = [
     { tab: "support", icon: MessageQuestion, titleKey: "profile_help", titleFallback: "Support & Knowledge", subKey: "profile_help_subtitle", subFallback: "" },
-    { icon: ScanBarcode, titleKey: "qr_share_profile", titleFallback: "Share Profile", subKey: "qr_share_profile_desc", subFallback: "Your QR code & link", onClick: () => setQrOpen(true) },
     { icon: Share, titleKey: "profile_invite", titleFallback: "Spread IndooChat", subKey: "invite_subtitle", subFallback: "", onClick: shareInvite },
   ];
 
