@@ -137,6 +137,30 @@ export async function persistSavedContact(contact: SavedWebContact): Promise<voi
   }
 }
 
+export async function removeStoredContact(userId: string, phone?: string | null): Promise<void> {
+  const digits = phone ? phone.replace(/\D/g, "") : "";
+  if (typeof window !== "undefined") {
+    for (const key of [WEB_CONTACTS_KEY, DEV_LOCAL_CONTACTS_KEY]) {
+      try {
+        const existing = JSON.parse(window.localStorage.getItem(key) || "[]");
+        if (!Array.isArray(existing)) continue;
+        const next = existing.filter(
+          (x: { userId?: string; phone?: string }) =>
+            x?.userId !== userId && (!digits || x?.phone?.replace(/\D/g, "") !== digits)
+        );
+        window.localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+  try {
+    await indooDb.contacts.delete(userId);
+  } catch {
+    // ignore IndexedDB unavailability
+  }
+}
+
 export function buildVCard(name: string, phone: string): string {
   const cleanName = name.trim().replace(/[\r\n;]/g, " ");
   const parts = cleanName.split(/\s+/).filter(Boolean);

@@ -15,28 +15,26 @@ import {
   MessageText,
   Notification,
   ReceiveSquare,
-  Lock,
   SearchNormal,
-  ShieldTick,
-  Star,
   Timer1,
+  Trash,
   Video,
 } from "iconsax-react";
 import { indooDb, type LocalChat } from "@/db/indooDb";
 import { useAuthStore } from "@/store/useAuthStore";
-import { useChatStore } from "@/store/useChatStore";
 import { chatService } from "@/services/chatService";
 import { userService } from "@/services/userService";
+import { removeStoredContact } from "@/services/deviceContacts";
 import { startOneToOneCall } from "@/components/calls/callApi";
 import { ConfirmDialog } from "@/components/common/Dialogs";
 import { DpViewerModal } from "@/components/common/DpViewerModal";
 import { ReportModal, type ReportTarget } from "@/components/chat/ReportModal";
 import type { UserProfile } from "@/types/api";
 import { useT } from "@/lib/i18n";
+import { AppLimits } from "@/lib/limits";
 import { AppBarIconButton, InfoScreen, InfoSheet, Switch, toast } from "./InfoUi";
 import type { InfoRoute } from "./routes";
-import { ChatLockDialog, DisappearingSheet, disappearLabel } from "./infoActions";
-import { SafetyNumberDialog } from "./SafetyNumberDialog";
+import { DisappearingSheet, disappearLabel } from "./infoActions";
 
 const LANG_NAMES: Record<string, string> = {
   hi: "Hindi",
@@ -123,15 +121,10 @@ export function ContactProfile({
   const [isBlocked, setIsBlocked] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [blockConfirm, setBlockConfirm] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [report, setReport] = useState<ReportTarget | null>(null);
   const [preview, setPreview] = useState(false);
-  const [extraSheet, setExtraSheet] = useState<"disappear" | "lock" | "safety" | null>(null);
-  const locked = useChatStore((s) => s.lockedChatIds.includes(chat.id));
-  const starredCount =
-    useLiveQuery(
-      () => indooDb.messages.where("conversationId").equals(chat.id).filter((m) => Boolean(m.isStarred && !m.isDeleted)).count(),
-      [chat.id]
-    ) ?? 0;
+  const [disappearOpen, setDisappearOpen] = useState(false);
 
   const contact = useLiveQuery(
     async () => (userId && userId !== self?.userId ? indooDb.contacts.get(userId) : undefined),
@@ -145,8 +138,10 @@ export function ContactProfile({
   }, [userId]);
 
   const deleted = Boolean(chat.isPeerDeleted);
+  const savedName = !deleted && contact?.displayName?.trim() ? contact.displayName.trim() : null;
+  const ownName = !deleted ? (remote?.displayName?.trim() ?? "") : "";
   const name = deleted ? t("deleted_account_name") : chat.title;
-  const displayName = deleted ? t("deleted_account_name") : (remote?.displayName?.trim() || contact?.displayName || name);
+  const displayName = deleted ? t("deleted_account_name") : (savedName || ownName || name);
   const displayPhone = remote?.phone || contact?.phone || "";
   const displayImage = remote?.avatarUrl || contact?.avatarUrl || chat.avatarUrl || null;
   const displayAbout = displayAboutText(remote?.about ?? contact?.about);
@@ -205,6 +200,9 @@ export function ContactProfile({
         {displayPhone && (
           <p className="mt-1 text-[15px] font-medium text-[var(--primary)]">{formatPhoneForDisplay(displayPhone)}</p>
         )}
+        {savedName && ownName && ownName !== savedName && (
+          <p className="mt-1 text-[14px] text-[var(--text-secondary)]">{`~${ownName}`}</p>
+        )}
         {displayAbout && (
           <p className="mt-2 px-8 text-[13px] text-[var(--text-secondary)]">{displayAbout}</p>
         )}
@@ -253,7 +251,7 @@ export function ContactProfile({
         <p className="mt-4 text-[12px] text-[var(--text-tertiary)]">{t("contacts_all_messages_are_automatically_translated")}</p>
       </div>
 
-      {/* Info list */}
+      {/* Info list (contact_profile_screen.dart _buildInfoList) */}
       <div className="m-4 overflow-hidden rounded-[20px]" style={cardStyle}>
         <InfoTile
           icon={chat.isMuted ? <BellOff className="h-6 w-6" /> : <Notification size={24} color="currentColor" />}
@@ -267,6 +265,18 @@ export function ContactProfile({
           }
         />
         <div className="ml-4 h-px bg-[var(--appbar-border)]" />
+        <InfoTile
+          icon={<Timer1 size={24} color="currentColor" />}
+          title={t("disappear_title")}
+          trailing={
+            <span className="flex items-center gap-1.5 text-[14px] text-[var(--text-secondary)]">
+              {disappearLabel(t, chat.disappearingTtl)}
+              <Chevron />
+            </span>
+          }
+          onClick={() => setDisappearOpen(true)}
+        />
+        <div className="ml-4 h-px bg-[var(--appbar-border)]" />
         <InfoTile icon={<Brush2 size={24} color="currentColor" />} title={t("group_chat_theme")} trailing={<Chevron />} onClick={() => push({ name: "theme" })} />
         <div className="ml-4 h-px bg-[var(--appbar-border)]" />
         <InfoTile
@@ -276,63 +286,32 @@ export function ContactProfile({
           onClick={() => push({ name: "media" })}
         />
       </div>
-
-      {/* Web: the chat options the phone keeps in the chat ⋮ / group info (§13). */}
-      <div className="m-4 mt-0 overflow-hidden rounded-[20px]" style={cardStyle}>
-        <InfoTile
-          icon={<Star size={24} color="currentColor" />}
-          title={t("group_starred")}
-          trailing={
-            <span className="flex items-center gap-2 text-[14px] text-[var(--text-secondary)]">
-              {starredCount === 0 ? t("group_none") : starredCount}
-              <Chevron />
-            </span>
-          }
-          onClick={() => push({ name: "starred" })}
-        />
-        <div className="ml-4 h-px bg-[var(--appbar-border)]" />
-        <InfoTile
-          icon={<Timer1 size={24} color="currentColor" />}
-          title={t("disappear_title")}
-          trailing={<span className="text-[14px] text-[var(--text-secondary)]">{disappearLabel(t, chat.disappearingTtl)}</span>}
-          onClick={() => setExtraSheet("disappear")}
-        />
-        <div className="ml-4 h-px bg-[var(--appbar-border)]" />
-        <InfoTile
-          icon={<Lock size={24} color="currentColor" />}
-          title={t("chat_action_lock")}
-          trailing={<span className="text-[14px] text-[var(--text-secondary)]">{locked ? t("chat_lock_state_on") : ""}</span>}
-          onClick={() => setExtraSheet("lock")}
-        />
-        <div className="ml-4 h-px bg-[var(--appbar-border)]" />
-        <InfoTile
-          icon={<ShieldTick size={24} color="currentColor" />}
-          title={t("chat_verify_safety_number")}
-          trailing={<Chevron />}
-          onClick={() => setExtraSheet("safety")}
-        />
-      </div>
-      <DisappearingSheet chat={chat} open={extraSheet === "disappear"} onClose={() => setExtraSheet(null)} />
-      <SafetyNumberDialog open={extraSheet === "safety"} onClose={() => setExtraSheet(null)} userId={userId} userName={name} />
-      <ChatLockDialog chat={chat} open={extraSheet === "lock"} onClose={() => setExtraSheet(null)} />
+      <DisappearingSheet chat={chat} open={disappearOpen} onClose={() => setDisappearOpen(false)} />
 
       {/* Danger zone */}
       <div className="space-y-3 px-4 pb-16">
         <DangerButton
           icon={isBlocked ? <LockOpen className="h-[22px] w-[22px]" /> : <X className="h-[22px] w-[22px]" />}
-          label={isBlocked ? `${t("profile_unblock")} ${name}` : t("contacts_block_name", { name })}
+          label={isBlocked ? `${t("profile_unblock")} ${displayName}` : t("contacts_block_name", { name: displayName })}
           onClick={toggleBlock}
         />
         <DangerButton
           icon={<Dislike size={22} color="currentColor" />}
           label={t("contacts_report_contact")}
-          onClick={() => setReport({ scope: "user", userId, title: name })}
+          onClick={() => setReport({ scope: "user", userId, title: displayName })}
         />
+        {savedName && (
+          <DangerButton
+            icon={<Trash size={22} color="currentColor" />}
+            label={t("contacts_delete_contact")}
+            onClick={() => setDeleteConfirm(true)}
+          />
+        )}
       </div>
 
       <ConfirmDialog
         open={blockConfirm}
-        title={`Block ${name}?`}
+        title={`Block ${displayName}?`}
         message="This person will no longer be able to send you messages."
         confirmLabel={t("contacts_block")}
         onCancel={() => setBlockConfirm(false)}
@@ -345,6 +324,18 @@ export function ContactProfile({
           } catch {
             toast(t("contacts_could_not_block_contact_try"));
           }
+        }}
+      />
+      <ConfirmDialog
+        open={deleteConfirm}
+        title={t("contacts_delete_contact")}
+        message={savedName ? `Delete ${savedName} from your contacts?` : "Delete this contact?"}
+        confirmLabel={t("contacts_delete_contact")}
+        onCancel={() => setDeleteConfirm(false)}
+        onConfirm={async () => {
+          setDeleteConfirm(false);
+          await removeStoredContact(userId, displayPhone);
+          toast(t("contacts_delete_contact"));
         }}
       />
       <EditContactSheet
@@ -511,12 +502,12 @@ function EditContactSheet({
         <label className="relative block">
           <span className="sr-only">{t("contacts_full_name")}</span>
           <UserIcon className="absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--text-secondary)]" />
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t("contacts_full_name")} className={field} />
+          <input autoFocus maxLength={AppLimits.contactName} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("contacts_full_name")} className={field} />
         </label>
         <label className="relative block">
           <span className="sr-only">{t("contacts_phone_number")}</span>
           <Phone className="absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--text-secondary)]" />
-          <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("contacts_phone_number")} className={field} />
+          <input type="tel" maxLength={AppLimits.phoneInput} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("contacts_phone_number")} className={field} />
         </label>
         <button
           type="button"
