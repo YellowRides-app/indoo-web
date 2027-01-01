@@ -589,23 +589,15 @@ export const chatService = {
             : null;
       if (targetChat?.kind === "direct" && targetPeer) {
         const sender = useAuthStore.getState().user;
-        const relayMeta: RichMessageMeta = meta.viewOnce
-          ? {
-              ...meta,
-              kind: "view_once",
-              viewOnce: { video: meta.kind === "video", opened: false },
-              uploading: false,
-            }
-          : cleanMeta;
         void pushDevRelayMessage({
           id: clientMessageId,
           clientMessageId,
           fromUserId: selfId,
           fromName: sender?.displayName || (selfId === "dev-mahi" ? "Mahi" : "Dummy User"),
           toUserId: targetPeer,
-          contentType: relayMeta.kind,
+          contentType: cleanMeta.kind,
           decodedText,
-          meta: relayMeta as unknown as Record<string, unknown>,
+          meta: cleanMeta as unknown as Record<string, unknown>,
           createdAt: now,
         });
       }

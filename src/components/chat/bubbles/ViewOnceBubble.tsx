@@ -1,36 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import { indooDb, type LocalMessage } from "@/db/indooDb";
-import { OnceViewerModal } from "@/components/chat/OnceViewerModal";
+import type { LocalMessage } from "@/db/indooDb";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
  * view_once_bubble.dart: a ring with a 1 in it, or an empty dashed one after it
- * was opened. Opens OnceViewerModal when mediaUrl is present (dev relay / decrypted),
- * otherwise falls back to "Open It on Your Phone".
+ * was opened. View-once media can be sent from Web, but never opened/viewed on Web —
+ * only on the phone.
  */
 export function ViewOnceBubble({ message, isOwn }: { message: LocalMessage; isOwn: boolean }) {
   const t = useT();
-  const [viewerOpen, setViewerOpen] = useState(false);
   const { video = false, opened = false } = message.meta?.viewOnce ?? {};
-  const canOpenHere = !isOwn && !opened && Boolean(message.meta?.mediaUrl);
-
-  const handleClose = async () => {
-    setViewerOpen(false);
-    await indooDb.messages
-      .update(message.id, {
-        meta: {
-          kind: "view_once",
-          viewOnce: { video, opened: true },
-        },
-      })
-      .catch(() => undefined);
-  };
-
-  const inner = (
-    <div className="flex items-center gap-2.5 py-0.5">
+  return (
+    <div className="flex select-none items-center gap-2.5 py-0.5">
       <span className="sr-only">{t("chat_view_once", undefined, "View Once")}</span>
       <span
         aria-hidden
@@ -49,28 +32,10 @@ export function ViewOnceBubble({ message, isOwn }: { message: LocalMessage; isOw
               ? t("chat_view_once_video", undefined, "Video")
               : t("chat_view_once_photo", undefined, "Photo")}
         </p>
-        {!isOwn && !opened && !canOpenHere && (
+        {!isOwn && !opened && (
           <p className="text-[12px] opacity-75">{t("web_view_once_open_on_phone", undefined, "Open It on Your Phone")}</p>
         )}
       </div>
     </div>
-  );
-
-  if (!canOpenHere) return inner;
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setViewerOpen(true);
-        }}
-        className="indoo-pressable flex w-full items-center text-start"
-      >
-        {inner}
-      </button>
-      <OnceViewerModal message={viewerOpen ? message : null} onClose={() => void handleClose()} />
-    </>
   );
 }
