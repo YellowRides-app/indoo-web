@@ -179,70 +179,70 @@
 
 [data-theme="serene_blue_dark"] {
   --bg-primary: #0E161A;
-  --bg-secondary: #134E4A;
-  --bg-tertiary: #091013;
-  --bg-input: #073B4C;
+  --bg-secondary: #18242A;
+  --bg-tertiary: #0B1215;
+  --bg-input: #18242A;
 
-  --bubble-out-bg: #0B6E69;
+  --bubble-out-bg: #134E4A;
   --bubble-out-text: #E8EEF0;
-  --bubble-in-bg: #073B4C;
+  --bubble-in-bg: #1D292F;
   --bubble-in-text: #E8EEF0;
-  --bubble-in-border: #134E4A;
+  --bubble-in-border: #2A393F;
 
-  --primary: #0F857F;
-  --primary-dark: #073B4C;
-  --primary-light: #134E4A;
+  --primary: #5CC4BA;
+  --primary-dark: #0B6E69;
+  --primary-light: #5CC4BA;
   --accent: #F4A62A;
-  --on-primary: #FFFFFF;
+  --on-primary: #0E161A;
 
   --text-primary: #E8EEF0;
-  --text-secondary: #B4C6CB;
-  --text-tertiary: #8EA6AD;
-  --text-timestamp: #9BB2B8;
-  --text-sender-name: #F4A62A;
-  --text-link: #F4A62A;
+  --text-secondary: #B2C0C4;
+  --text-tertiary: #93A5AA;
+  --text-timestamp: #A3B4B9;
+  --text-sender-name: #5CC4BA;
+  --text-link: #5CC4BA;
 
-  --pill-bg: #134E4A;
-  --pill-text: #E8EEF0;
-  --pill-border: #1E6D67;
-  --pill-expanded-bg: #073B4C;
+  --pill-bg: #33290F;
+  --pill-text: #F4A62A;
+  --pill-border: #56431A;
+  --pill-expanded-bg: #0E161A;
 
   --nav-bg: #0E161A;
-  --nav-active: #F4A62A;
-  --nav-inactive: #8EA6AD;
-  --nav-badge-bg: #F4A62A;
+  --nav-active: #5CC4BA;
+  --nav-inactive: #93A5AA;
+  --nav-badge-bg: #5CC4BA;
   --nav-badge-text: #0E161A;
 
   --appbar-bg: #0E161A;
   --appbar-text: #E8EEF0;
-  --appbar-icons: #B4C6CB;
-  --appbar-border: #134E4A;
+  --appbar-icons: #A3B4B9;
+  --appbar-border: #233138;
 
   --inputbar-bg: #0E161A;
-  --input-field-bg: #073B4C;
-  --input-placeholder: #8EA6AD;
+  --input-field-bg: #18242A;
+  --input-placeholder: #93A5AA;
   --send-btn-bg: #0B6E69;
-  --send-btn-icon: #E8EEF0;
+  --send-btn-icon: #FFFFFF;
 
-  --tick-sent: #8EA6AD;
-  --tick-delivered: #8EA6AD;
-  --tick-read: #F4A62A;
+  --tick-sent: #93A5AA;
+  --tick-delivered: #93A5AA;
+  --tick-read: #5CC4BA;
 
-  --sys-msg-bg: #073B4C;
-  --sys-msg-text: #E8EEF0;
+  --sys-msg-bg: #18242A;
+  --sys-msg-text: #93A5AA;
 
   --chatlist-bg: #0E161A;
   --chatlist-item-bg: #0E161A;
-  --chatlist-divider: #134E4A;
-  --chatlist-active: #134E4A;
+  --chatlist-divider: #233138;
+  --chatlist-active: #18242A;
   --unread-bg: #F4A62A;
   --unread-text: #0E161A;
-  --online: #16C79A;
+  --online: #35C79A;
 
-  --badge-primary-bg: rgba(11, 110, 105, .28);
-  --badge-primary-text: #E8EEF0;
-  --badge-primary-border: rgba(19, 78, 74, .65);
-  --promo-bg: #073B4C;
+  --badge-primary-bg: rgba(92, 196, 186, .10);
+  --badge-primary-text: #5CC4BA;
+  --badge-primary-border: rgba(92, 196, 186, .20);
+  --promo-bg: #134E4A;
   --promo-text: #E8EEF0;
   --promo-cta: #F4A62A;
 

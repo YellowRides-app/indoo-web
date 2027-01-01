@@ -38,17 +38,17 @@ import { SettingsScaffold } from "./ui";
 function palette(row: (typeof THEME_CATALOG)[number], dark: boolean) {
   if (row.id === "indoo") {
     return dark
-      ? { bg: "#0E161A", bubbleIn: "#073B4C", bubbleOut: "#0B6E69", text: "#E8EEF0", primary: "#F4A62A" }
-      : { bg: "#E8EEF0", bubbleIn: "#FFFFFF", bubbleOut: "#0B6E69", text: "#0E161A", primary: "#0B6E69" };
+      ? { bg: "#0B1215", bubbleIn: "#1D292F", bubbleInBorder: "#2A393F", bubbleOut: "#134E4A", text: "#E8EEF0", primary: "#5CC4BA" }
+      : { bg: "#E8EEF0", bubbleIn: "#FFFFFF", bubbleInBorder: "#DCE5E7", bubbleOut: "#0B6E69", text: "#0E161A", primary: "#0B6E69" };
   }
   if (row.id === "serene_blue") {
     return dark
-      ? { bg: "#101923", bubbleIn: "#1A2735", bubbleOut: "#1A4570", text: "#E8EDF2", primary: "#8AB4FF" }
-      : { bg: "#EFF3F8", bubbleIn: "#FFFFFF", bubbleOut: "#245EDB", text: "#17243B", primary: "#245EDB" };
+      ? { bg: "#0C141E", bubbleIn: "#202E3E", bubbleInBorder: "#304155", bubbleOut: "#244D8F", text: "#E8EDF2", primary: "#8AB4FF" }
+      : { bg: "#EFF3F8", bubbleIn: "#FFFFFF", bubbleInBorder: "#E1E7EF", bubbleOut: "#245EDB", text: "#17243B", primary: "#245EDB" };
   }
   return dark
-    ? { bg: mix(row.ink, "#080F18", 0.93), bubbleIn: "#1C2735", bubbleOut: mix(row.ink, "#000000", 0.22), text: "#E8EDF4", primary: row.glow }
-    : { bg: row.canvas, bubbleIn: "#FFFFFF", bubbleOut: row.ink, text: "#17243B", primary: row.ink };
+    ? { bg: mix(row.ink, "#080F18", 0.93), bubbleIn: "#202E3E", bubbleInBorder: "#304155", bubbleOut: mix(row.ink, "#000000", 0.22), text: "#E8EDF2", primary: row.glow }
+    : { bg: row.canvas, bubbleIn: "#FFFFFF", bubbleInBorder: "#E1E7EF", bubbleOut: row.ink, text: "#17243B", primary: row.ink };
 }
 
 function SectionHeader({ title }: { title: string }) {
@@ -114,7 +114,7 @@ export function ThemeCollectionsStrip() {
             >
               {selected ? <CheckCircle2 className="h-5 w-5" color={p.bg} fill={p.primary} /> : <Palette className="h-5 w-5" color={p.primary} />}
               <span className="flex-1" />
-              <span className="block h-4 w-[60px] rounded-[8px]" style={{ background: p.bubbleIn }} />
+              <span className="block h-4 w-[60px] rounded-[8px]" style={{ background: p.bubbleIn, border: `0.5px solid ${p.bubbleInBorder}` }} />
               <span className="mt-1.5 block h-4 w-[64px] self-end rounded-[8px]" style={{ background: p.bubbleOut }} />
               <span className="mt-3 block truncate text-[12px] font-semibold" style={{ color: p.text }}>
                 {c.name}

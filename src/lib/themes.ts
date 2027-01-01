@@ -137,8 +137,8 @@ export function defaultBubbleOutColor(
   if (dark && darkPreset === "midnight" && collectionId === "indoo") return "#1A4570";
   if (dark && darkPreset === "amoled" && collectionId === "indoo") return "#003D2E";
   const row = THEME_CATALOG.find((c) => c.id === collectionId) ?? THEME_CATALOG[0];
-  if (row.id === "indoo") return "#0B6E69";
-  if (row.id === "serene_blue") return dark ? "#1A4570" : "#245EDB";
+  if (row.id === "indoo") return dark ? "#134E4A" : "#0B6E69";
+  if (row.id === "serene_blue") return dark ? "#244D8F" : "#245EDB";
   return dark ? mix(row.ink, "#000000", 0.22) : row.ink;
 }
 
@@ -290,11 +290,11 @@ function applyCollectionVars(
     if (darkPreset === "serene_blue_dark") {
       root.style.setProperty(
         "--bubble-out-bg",
-        row.id === "serene_blue" ? "#1A4570" : mix(row.ink, "#000000", 0.22)
+        row.id === "serene_blue" ? "#244D8F" : mix(row.ink, "#000000", 0.22)
       );
       root.style.setProperty(
         "--bg-tertiary",
-        row.id === "serene_blue" ? "#0A0F14" : mix(row.ink, "#080F18", 0.93)
+        row.id === "serene_blue" ? "#0C141E" : mix(row.ink, "#080F18", 0.93)
       );
       if (row.id === "serene_blue") {
         root.style.setProperty("--bg-primary", "#101923");
