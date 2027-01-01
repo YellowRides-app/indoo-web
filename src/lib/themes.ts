@@ -306,23 +306,30 @@ function applyCollectionVars(
     root.style.setProperty("--primary-light", row.glow);
     root.style.setProperty("--primary-dark", row.ink);
     if (darkPreset === "serene_blue_dark") {
-      root.style.setProperty("--bg-primary", "#101923");
-      root.style.setProperty("--appbar-bg", "#101923");
-      root.style.setProperty("--inputbar-bg", "#101923");
-      root.style.setProperty("--nav-bg", "#101923");
-      root.style.setProperty("--chatlist-bg", "#101923");
-      root.style.setProperty("--chatlist-item-bg", "#101923");
-      root.style.setProperty("--bg-secondary", "#1A2735");
-      root.style.setProperty("--bg-input", "#1A2735");
-      root.style.setProperty("--input-field-bg", "#1A2735");
-      root.style.setProperty("--chatlist-active", "#1A2735");
-      root.style.setProperty("--sys-msg-bg", "#1A2735");
+      const isSerene = row.id === "serene_blue";
+      const bgSurface = isSerene ? "#101923" : mix(row.ink, "#080B10", 0.86);
+      const bgCard = isSerene ? "#1A2735" : mix(row.ink, "#0E131B", 0.78);
+      const borderCol = isSerene ? "#26384A" : mix(row.ink, "#18202B", 0.68);
+      const bubbleIn = isSerene ? "#202E3E" : mix(row.ink, "#111722", 0.74);
+      const bubbleInBorder = isSerene ? "#304155" : mix(row.ink, "#1C2430", 0.68);
+
+      root.style.setProperty("--bg-primary", bgSurface);
+      root.style.setProperty("--appbar-bg", bgSurface);
+      root.style.setProperty("--inputbar-bg", bgSurface);
+      root.style.setProperty("--nav-bg", bgSurface);
+      root.style.setProperty("--chatlist-bg", bgSurface);
+      root.style.setProperty("--chatlist-item-bg", bgSurface);
+      root.style.setProperty("--bg-secondary", bgCard);
+      root.style.setProperty("--bg-input", bgCard);
+      root.style.setProperty("--input-field-bg", bgCard);
+      root.style.setProperty("--chatlist-active", bgCard);
+      root.style.setProperty("--sys-msg-bg", bgCard);
       root.style.setProperty("--sys-msg-text", "#9BAEC3");
-      root.style.setProperty("--appbar-border", "#26384A");
-      root.style.setProperty("--chatlist-divider", "#26384A");
-      root.style.setProperty("--bubble-in-bg", "#202E3E");
+      root.style.setProperty("--appbar-border", borderCol);
+      root.style.setProperty("--chatlist-divider", borderCol);
+      root.style.setProperty("--bubble-in-bg", bubbleIn);
       root.style.setProperty("--bubble-in-text", "#E8EDF2");
-      root.style.setProperty("--bubble-in-border", "#304155");
+      root.style.setProperty("--bubble-in-border", bubbleInBorder);
       root.style.setProperty("--text-primary", "#E8EDF2");
       root.style.setProperty("--text-secondary", "#B0BEC5");
       root.style.setProperty("--text-tertiary", "#9BAEC3");
@@ -333,30 +340,40 @@ function applyCollectionVars(
       root.style.setProperty("--input-placeholder", "#9BAEC3");
       root.style.setProperty("--tick-sent", "#8EB4E0");
       root.style.setProperty("--tick-delivered", "#8EB4E0");
-      root.style.setProperty("--pill-bg", "#1A2735");
+      root.style.setProperty("--pill-bg", bgCard);
       root.style.setProperty("--pill-text", "#BDD0E7");
-      root.style.setProperty("--pill-border", "#253848");
-      root.style.setProperty("--pill-expanded-bg", "#101923");
+      root.style.setProperty("--pill-border", borderCol);
+      root.style.setProperty("--pill-expanded-bg", bgSurface);
       root.style.setProperty(
         "--bubble-out-bg",
-        row.id === "serene_blue" ? "#244D8F" : mix(row.ink, "#000000", 0.22)
+        isSerene ? "#244D8F" : mix(row.ink, "#000000", 0.22)
       );
       root.style.setProperty(
         "--bg-tertiary",
-        row.id === "serene_blue" ? "#0C141E" : mix(row.ink, "#080F18", 0.93)
+        isSerene ? "#0C141E" : mix(row.ink, "#06080D", 0.91)
       );
       root.style.setProperty("--pattern-opacity", ".035");
     }
   } else {
-    root.style.setProperty("--bg-primary", "#FFFFFF");
-    root.style.setProperty("--bg-secondary", "#F2F5FA");
-    root.style.setProperty("--bg-input", "#F2F5FA");
-    root.style.setProperty("--input-field-bg", "#F2F5FA");
-    root.style.setProperty("--chatlist-active", "#F2F5FA");
-    root.style.setProperty("--appbar-border", "#E4EAF2");
-    root.style.setProperty("--chatlist-divider", "#E4EAF2");
-    root.style.setProperty("--bubble-in-border", "#E1E7EF");
-    root.style.setProperty("--sys-msg-bg", "#E4EAF2");
+    const isSerene = row.id === "serene_blue";
+    const bgSurface = isSerene ? "#FFFFFF" : mix(row.ink, "#FFFFFF", 0.96);
+    const bgCard = isSerene ? "#F2F5FA" : mix(row.ink, "#FFFFFF", 0.9);
+    const borderCol = isSerene ? "#E4EAF2" : mix(row.ink, "#FFFFFF", 0.84);
+
+    root.style.setProperty("--bg-primary", bgSurface);
+    root.style.setProperty("--appbar-bg", bgSurface);
+    root.style.setProperty("--inputbar-bg", bgSurface);
+    root.style.setProperty("--nav-bg", bgSurface);
+    root.style.setProperty("--chatlist-bg", bgSurface);
+    root.style.setProperty("--chatlist-item-bg", bgSurface);
+    root.style.setProperty("--bg-secondary", bgCard);
+    root.style.setProperty("--bg-input", bgCard);
+    root.style.setProperty("--input-field-bg", bgCard);
+    root.style.setProperty("--chatlist-active", bgCard);
+    root.style.setProperty("--appbar-border", borderCol);
+    root.style.setProperty("--chatlist-divider", borderCol);
+    root.style.setProperty("--bubble-in-border", borderCol);
+    root.style.setProperty("--sys-msg-bg", borderCol);
     root.style.setProperty("--sys-msg-text", "#526176");
     root.style.setProperty("--text-primary", "#17243B");
     root.style.setProperty("--text-secondary", "#526176");
