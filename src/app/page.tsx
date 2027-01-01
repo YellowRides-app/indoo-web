@@ -12,6 +12,13 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!isHydrated) return;
+    if (process.env.NODE_ENV !== "production" && typeof window !== "undefined") {
+      const dev = new URLSearchParams(window.location.search).get("dev");
+      if (dev === "dummy" || dev === "mahi") {
+        router.replace(`/login?dev=${encodeURIComponent(dev)}`);
+        return;
+      }
+    }
     if (accessToken) {
       router.replace("/chat");
     } else {

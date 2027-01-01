@@ -147,6 +147,10 @@ export async function getDevUserProfile(userId: string): Promise<UserProfile> {
   };
 }
 
+function devProfileStorageKey(userId?: string | null): string {
+  return !userId || userId === "dev-mahi" ? KEYS.profile : `${KEYS.profile}:${userId}`;
+}
+
 export function getDevMeProfile(fallback?: UserProfile | null): UserProfile {
   const base: UserProfile = fallback ?? {
     userId: "dev-mahi",
@@ -163,13 +167,14 @@ export function getDevMeProfile(fallback?: UserProfile | null): UserProfile {
     readReceiptsEnabled: true,
     isProfileComplete: true,
   };
-  const saved = readJson<Partial<UserProfile>>(KEYS.profile, {});
+  const saved = readJson<Partial<UserProfile>>(devProfileStorageKey(base.userId), {});
+  if (saved.userId && saved.userId !== base.userId) return base;
   return { ...base, ...saved };
 }
 
 export function saveDevMeProfile(patch: Partial<UserProfile>, current?: UserProfile | null): UserProfile {
   const merged = { ...getDevMeProfile(current), ...patch };
-  writeJson(KEYS.profile, merged);
+  writeJson(devProfileStorageKey(merged.userId), merged);
   return merged;
 }
 

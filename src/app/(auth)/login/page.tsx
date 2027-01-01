@@ -18,8 +18,8 @@ import {
   RefreshCw,
   Smartphone,
 } from "lucide-react";
-import { authService } from "@/services/authService";
-import { syncDevProfileFromServer } from "@/services/devLocalData";
+import { authService, ensureCacheOwner } from "@/services/authService";
+import { getDevMeProfile, syncDevProfileFromServer } from "@/services/devLocalData";
 import { indooDb } from "@/db/indooDb";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ApiError } from "@/services/apiClient";
@@ -124,9 +124,12 @@ export default function LoginPage() {
   });
 
   useEffect(() => {
-    if (isHydrated && accessToken && step !== "profile") {
-      router.replace("/chat");
+    if (!isHydrated || !accessToken || step === "profile") return;
+    if (process.env.NODE_ENV !== "production" && typeof window !== "undefined") {
+      const dev = new URLSearchParams(window.location.search).get("dev");
+      if (dev === "dummy" || dev === "mahi") return;
     }
+    router.replace("/chat");
   }, [isHydrated, accessToken, router, step]);
 
   useEffect(() => {
@@ -346,7 +349,7 @@ export default function LoginPage() {
     }
   };
 
-  const onDevMahiLogin = async () => {
+  const onDevMahiLogin = useCallback(async () => {
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -370,9 +373,7 @@ export default function LoginPage() {
         readReceiptsEnabled: true,
       });
       auth.setUser(syncedProfile);
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("indoochat-cache-owner", "dev-mahi");
-      }
+      await ensureCacheOwner("dev-mahi");
       await indooDb.chats.bulkPut([
         {
           id: "dev-chat-dummy",
@@ -494,7 +495,7 @@ export default function LoginPage() {
     } finally {
       setBusy(false);
     }
-  };
+  }, [router]);
 
   const onDevDummyLogin = useCallback(async () => {
     setBusy(true);
@@ -504,7 +505,7 @@ export default function LoginPage() {
       const auth = useAuthStore.getState();
       auth.setKeepSignedIn(true);
       auth.setTokens("dev-dummy-token", "");
-      auth.setUser({
+      const dummyProfile = getDevMeProfile({
         userId: "peer-dummy",
         displayName: "Dummy User",
         phone: "+91 98000 12345",
@@ -519,9 +520,8 @@ export default function LoginPage() {
         profilePhotoPrivacy: "everyone",
         readReceiptsEnabled: true,
       });
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("indoochat-cache-owner", "peer-dummy");
-      }
+      auth.setUser(dummyProfile);
+      await ensureCacheOwner("peer-dummy");
       await indooDb.chats.bulkPut([
         {
           id: "dev-chat-mahi",
@@ -545,16 +545,22 @@ export default function LoginPage() {
     }
   }, [router]);
 
+  const autoDevTriggered = useRef(false);
   useEffect(() => {
     if (process.env.NODE_ENV === "production") return;
-    if (!isHydrated || accessToken) return;
+    if (!isHydrated || autoDevTriggered.current) return;
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      if (params.get("dev") === "dummy") {
+      const dev = params.get("dev");
+      if (dev === "dummy") {
+        autoDevTriggered.current = true;
         void onDevDummyLogin();
+      } else if (dev === "mahi") {
+        autoDevTriggered.current = true;
+        void onDevMahiLogin();
       }
     }
-  }, [isHydrated, accessToken, onDevDummyLogin]);
+  }, [isHydrated, onDevDummyLogin, onDevMahiLogin]);
 
   if (!isHydrated || (accessToken && step !== "profile")) {
     return <AppLoading />;
