@@ -5,6 +5,7 @@ const proxyTarget = process.env.GATEWAY_PROXY_TARGET || apiUrl;
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  allowedDevOrigins: ["localhost", "127.0.0.1"],
   // Self-contained server bundle for the VM (IndooChat-backend/deploy/deploy-web.sh).
   output: "standalone",
   images: {

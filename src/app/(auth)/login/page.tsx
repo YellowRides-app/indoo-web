@@ -350,6 +350,11 @@ export default function LoginPage() {
   };
 
   const onDevMahiLogin = useCallback(async () => {
+    if (process.env.NODE_ENV !== "production" && typeof window !== "undefined" && window.location.hostname === "127.0.0.1") {
+      const target = `${window.location.protocol}//localhost${window.location.port ? `:${window.location.port}` : ""}/login?dev=mahi`;
+      window.location.replace(target);
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -498,6 +503,11 @@ export default function LoginPage() {
   }, [router]);
 
   const onDevDummyLogin = useCallback(async () => {
+    if (process.env.NODE_ENV !== "production" && typeof window !== "undefined" && window.location.hostname === "localhost") {
+      const target = `${window.location.protocol}//127.0.0.1${window.location.port ? `:${window.location.port}` : ""}/login?dev=dummy`;
+      window.location.replace(target);
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     try {
