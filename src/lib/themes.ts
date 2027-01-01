@@ -67,11 +67,19 @@ const OVERRIDABLE_VARS = [
   "--on-primary",
   "--bubble-out-bg",
   "--bubble-out-text",
+  "--bubble-in-bg",
+  "--bubble-in-text",
+  "--bubble-in-border",
   "--send-btn-bg",
   "--send-btn-icon",
+  "--text-primary",
+  "--text-secondary",
+  "--text-tertiary",
+  "--text-timestamp",
   "--text-sender-name",
   "--text-link",
   "--nav-active",
+  "--nav-inactive",
   "--nav-badge-bg",
   "--nav-badge-text",
   "--unread-bg",
@@ -80,7 +88,11 @@ const OVERRIDABLE_VARS = [
   "--badge-primary-bg",
   "--badge-primary-border",
   "--promo-bg",
+  "--tick-sent",
+  "--tick-delivered",
   "--tick-read",
+  "--sys-msg-bg",
+  "--sys-msg-text",
   "--pattern-color",
   "--pattern-opacity",
   "--bg-primary",
@@ -88,8 +100,12 @@ const OVERRIDABLE_VARS = [
   "--bg-tertiary",
   "--bg-input",
   "--appbar-bg",
+  "--appbar-text",
+  "--appbar-icons",
+  "--appbar-border",
   "--inputbar-bg",
   "--input-field-bg",
+  "--input-placeholder",
   "--nav-bg",
   "--chatlist-bg",
   "--chatlist-item-bg",
@@ -283,11 +299,44 @@ function applyCollectionVars(
   root.style.setProperty("--nav-badge-bg", dark ? brand : "#FF3B30");
   root.style.setProperty("--nav-badge-text", dark ? onPrimary : "#FFFFFF");
   root.style.setProperty("--promo-bg", brand);
+  root.style.setProperty("--badge-primary-bg", mix(brand, dark ? "#101923" : "#FFFFFF", dark ? 0.86 : 0.9));
+  root.style.setProperty("--badge-primary-border", mix(brand, dark ? "#101923" : "#FFFFFF", dark ? 0.72 : 0.8));
 
   if (dark) {
     root.style.setProperty("--primary-light", row.glow);
     root.style.setProperty("--primary-dark", row.ink);
     if (darkPreset === "serene_blue_dark") {
+      root.style.setProperty("--bg-primary", "#101923");
+      root.style.setProperty("--appbar-bg", "#101923");
+      root.style.setProperty("--inputbar-bg", "#101923");
+      root.style.setProperty("--nav-bg", "#101923");
+      root.style.setProperty("--chatlist-bg", "#101923");
+      root.style.setProperty("--chatlist-item-bg", "#101923");
+      root.style.setProperty("--bg-secondary", "#1A2735");
+      root.style.setProperty("--bg-input", "#1A2735");
+      root.style.setProperty("--input-field-bg", "#1A2735");
+      root.style.setProperty("--chatlist-active", "#1A2735");
+      root.style.setProperty("--sys-msg-bg", "#1A2735");
+      root.style.setProperty("--sys-msg-text", "#9BAEC3");
+      root.style.setProperty("--appbar-border", "#26384A");
+      root.style.setProperty("--chatlist-divider", "#26384A");
+      root.style.setProperty("--bubble-in-bg", "#202E3E");
+      root.style.setProperty("--bubble-in-text", "#E8EDF2");
+      root.style.setProperty("--bubble-in-border", "#304155");
+      root.style.setProperty("--text-primary", "#E8EDF2");
+      root.style.setProperty("--text-secondary", "#B0BEC5");
+      root.style.setProperty("--text-tertiary", "#9BAEC3");
+      root.style.setProperty("--text-timestamp", "#A6B7CA");
+      root.style.setProperty("--appbar-text", "#E8EDF2");
+      root.style.setProperty("--appbar-icons", "#A6B7CA");
+      root.style.setProperty("--nav-inactive", "#9BAEC3");
+      root.style.setProperty("--input-placeholder", "#9BAEC3");
+      root.style.setProperty("--tick-sent", "#8EB4E0");
+      root.style.setProperty("--tick-delivered", "#8EB4E0");
+      root.style.setProperty("--pill-bg", "#1A2735");
+      root.style.setProperty("--pill-text", "#BDD0E7");
+      root.style.setProperty("--pill-border", "#253848");
+      root.style.setProperty("--pill-expanded-bg", "#101923");
       root.style.setProperty(
         "--bubble-out-bg",
         row.id === "serene_blue" ? "#244D8F" : mix(row.ink, "#000000", 0.22)
@@ -296,29 +345,34 @@ function applyCollectionVars(
         "--bg-tertiary",
         row.id === "serene_blue" ? "#0C141E" : mix(row.ink, "#080F18", 0.93)
       );
-      if (row.id === "serene_blue") {
-        root.style.setProperty("--bg-primary", "#101923");
-        root.style.setProperty("--appbar-bg", "#101923");
-        root.style.setProperty("--inputbar-bg", "#101923");
-        root.style.setProperty("--nav-bg", "#101923");
-        root.style.setProperty("--chatlist-bg", "#101923");
-        root.style.setProperty("--chatlist-item-bg", "#101923");
-        root.style.setProperty("--bg-secondary", "#1A2735");
-        root.style.setProperty("--bg-input", "#1A2735");
-        root.style.setProperty("--input-field-bg", "#1A2735");
-        root.style.setProperty("--chatlist-active", "#1A2735");
-        root.style.setProperty("--chatlist-divider", "#26384A");
-      }
       root.style.setProperty("--pattern-opacity", ".035");
     }
   } else {
+    root.style.setProperty("--bg-primary", "#FFFFFF");
+    root.style.setProperty("--bg-secondary", "#F2F5FA");
+    root.style.setProperty("--bg-input", "#F2F5FA");
+    root.style.setProperty("--input-field-bg", "#F2F5FA");
+    root.style.setProperty("--chatlist-active", "#F2F5FA");
+    root.style.setProperty("--appbar-border", "#E4EAF2");
+    root.style.setProperty("--chatlist-divider", "#E4EAF2");
+    root.style.setProperty("--bubble-in-border", "#E1E7EF");
+    root.style.setProperty("--sys-msg-bg", "#E4EAF2");
+    root.style.setProperty("--sys-msg-text", "#526176");
+    root.style.setProperty("--text-primary", "#17243B");
+    root.style.setProperty("--text-secondary", "#526176");
+    root.style.setProperty("--text-tertiary", "#596A80");
+    root.style.setProperty("--text-timestamp", "#596A80");
+    root.style.setProperty("--appbar-text", "#17243B");
+    root.style.setProperty("--appbar-icons", "#596A80");
+    root.style.setProperty("--nav-inactive", "#596A80");
+    root.style.setProperty("--input-placeholder", "#596A80");
+    root.style.setProperty("--tick-sent", "#596A80");
+    root.style.setProperty("--tick-delivered", "#596A80");
     root.style.setProperty("--primary-dark", row.ink);
     root.style.setProperty("--bubble-out-bg", row.ink);
     root.style.setProperty("--bubble-out-text", onPrimary);
     root.style.setProperty("--bg-tertiary", row.canvas);
     root.style.setProperty("--primary-light", mix(row.ink, "#FFFFFF", 0.88));
-    root.style.setProperty("--badge-primary-bg", mix(row.ink, "#FFFFFF", 0.9));
-    root.style.setProperty("--badge-primary-border", mix(row.ink, "#FFFFFF", 0.8));
   }
 }
 
