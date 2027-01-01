@@ -17,6 +17,7 @@ import {
   Check,
   CheckCheck,
   Clock,
+  Heart,
   Info,
   Lock,
   MessageSquarePlus,
@@ -40,7 +41,7 @@ import { decodeRichPayload } from "@/services/messageCodec";
 import { Avatar } from "@/components/common/Avatar";
 import { QuickCameraModal } from "@/components/chat/QuickCameraModal";
 import { TranslationHubSheet } from "@/components/chat/TranslationHubSheet";
-import { AddToListSheet, ChatLockDialog } from "@/components/chat/info/infoActions";
+import { AddToListSheet, ChatLockDialog, toggleFavourite } from "@/components/chat/info/infoActions";
 import { ConfirmDialog, PromptDialog } from "@/components/common/Dialogs";
 import { messageMatchesQuery } from "@/lib/searchMatch";
 import { OfficialAvatar, OfficialBadge } from "@/components/official/OfficialChat";
@@ -785,6 +786,13 @@ export function ChatSidebar() {
                                 </DropdownMenu.Portal>
                               </DropdownMenu.Sub>
                             )}
+                            <DropdownMenu.Item
+                              onSelect={() => void toggleFavourite(t, chat)}
+                              className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 outline-none hover:bg-[var(--chatlist-active)]"
+                            >
+                              <Heart className={cn("h-3.5 w-3.5", chat.isFavourite && "fill-[var(--primary)] text-[var(--primary)]")} />
+                              {chat.isFavourite ? t("fav_remove_row") : t("group_add_to_favourites")}
+                            </DropdownMenu.Item>
                             <DropdownMenu.Item
                               onSelect={() =>
                                 chatService.updateChatSettings(chat.id, { archive: !chat.isArchived })
