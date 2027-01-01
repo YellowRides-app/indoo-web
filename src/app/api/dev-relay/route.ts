@@ -16,6 +16,7 @@ export interface DevRelayMsg {
   decodedText: string;
   meta: Record<string, unknown>;
   createdAt: number;
+  relayedAt?: number;
 }
 
 export interface DevRelayCall {
@@ -60,7 +61,7 @@ export async function GET(request: NextRequest) {
   if (!userId) return NextResponse.json({ messages: [], calls: [] });
 
   const store = await readStore();
-  const messages = store.messages.filter((m) => m.toUserId === userId && m.createdAt > since);
+  const messages = store.messages.filter((m) => m.toUserId === userId && (m.relayedAt ?? m.createdAt) > since);
   const calls = store.calls.filter(
     (c) => (c.toUserId === userId || c.fromUserId === userId) && c.updatedAt > since
   );
@@ -78,7 +79,7 @@ export async function POST(request: NextRequest) {
 
     if (body.type === "message" && body.msg?.id) {
       if (!store.messages.some((m) => m.id === body.msg.id)) {
-        store.messages.push({ ...body.msg, createdAt: body.msg.createdAt || now });
+        store.messages.push({ ...body.msg, createdAt: body.msg.createdAt || now, relayedAt: now });
         if (store.messages.length > 200) store.messages = store.messages.slice(-200);
       }
       await writeStore(store);

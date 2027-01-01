@@ -67,7 +67,7 @@ export function OnceViewerModal({
   );
   const authedDirect = useAuthedSrc(!isE2ee ? (meta?.mediaUrl ?? null) : null);
   const mediaSrc = isE2ee ? e2eeMedia.src : (authedDirect ?? meta?.mediaUrl);
-  const isVideo = message?.contentType === "video";
+  const isVideo = message?.contentType === "video" || Boolean(meta?.viewOnce?.video);
   const badgeTitle = ONCE_STYLE_BADGES[onceStyle] ?? "View Once";
 
   useEffect(() => {
