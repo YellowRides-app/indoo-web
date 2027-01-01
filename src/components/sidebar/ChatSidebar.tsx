@@ -644,14 +644,31 @@ export function ChatSidebar() {
                     : "bg-[var(--chatlist-item-bg)] hover:bg-[var(--chatlist-active)]"
                 )}
               >
-                <Avatar
-                  name={chat.isPeerDeleted ? t("deleted_account_name") : chat.title}
-                  src={chat.avatarUrl}
-                  size="md"
-                  isOnline={isPeerOnline && !chat.isPeerDeleted}
-                  isGroup={chat.kind !== "direct"}
-                  ringColor={isSelected ? "var(--chatlist-active)" : "var(--chatlist-item-bg)"}
-                />
+                <div className="relative shrink-0">
+                  <Avatar
+                    name={chat.isPeerDeleted ? t("deleted_account_name") : chat.title}
+                    src={chat.avatarUrl}
+                    size="md"
+                    isOnline={isPeerOnline && !chat.isPeerDeleted}
+                    isGroup={chat.kind !== "direct"}
+                    ringColor={isSelected ? "var(--chatlist-active)" : "var(--chatlist-item-bg)"}
+                  />
+                  {chat.isFavourite && (
+                    <span
+                      aria-label={t("chat_filter_favourites")}
+                      title={t("chat_filter_favourites")}
+                      className={cn(
+                        "pointer-events-none absolute -bottom-0.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[var(--bg-primary)] shadow-xs",
+                        isPeerOnline && !chat.isPeerDeleted ? "-left-0.5" : "-right-0.5"
+                      )}
+                      style={{
+                        boxShadow: `0 0 0 1.5px ${isSelected ? "var(--chatlist-active)" : "var(--chatlist-item-bg)"}`,
+                      }}
+                    >
+                      <Heart className="h-2.5 w-2.5 fill-[#EF4444] text-[#EF4444]" />
+                    </span>
+                  )}
+                </div>
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
