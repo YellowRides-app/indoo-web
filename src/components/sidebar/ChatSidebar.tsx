@@ -263,7 +263,7 @@ export function ChatSidebar() {
 
       {/* Top App Bar matching APK ("•••" left, Camera + "+" right, "Conversations" below) */}
       {!showArchived && !showLocked && (<>
-      <div className="shrink-0 bg-[var(--appbar-bg)] px-3 sm:px-4 pt-2.5 pb-1">
+      <div className="shrink-0 border-b border-[var(--appbar-border)] bg-[var(--appbar-bg)] px-3 sm:px-4 pt-2.5 pb-1.5">
         <div className="flex h-[44px] items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <DropdownMenu.Root>

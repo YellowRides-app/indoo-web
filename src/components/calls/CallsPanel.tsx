@@ -217,14 +217,14 @@ export function CallsPanel() {
 
   return (
     <aside className="relative flex h-full w-full flex-col border-r border-[var(--appbar-border)] bg-[var(--chatlist-bg)]">
-      <header className="flex h-[64px] shrink-0 items-center justify-between bg-[var(--chatlist-bg)] px-4">
-        <span className="text-[22px] font-bold text-[var(--text-primary)]">{t("calls_screen_title")}</span>
+      <header className="flex h-[64px] shrink-0 items-center justify-between border-b border-[var(--appbar-border)] bg-[var(--appbar-bg)] px-4">
+        <span className="text-[22px] font-bold text-[var(--appbar-text)]">{t("calls_screen_title")}</span>
         <button
           type="button"
           aria-label="Start new call"
           title={t("calls_new_call")}
           onClick={() => setPickerOpen(true)}
-          className="indoo-pressable flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[var(--primary)] text-white shadow-xs transition hover:opacity-95"
+          className="indoo-pressable flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[var(--primary)] text-[var(--on-primary)] shadow-xs transition hover:opacity-95"
         >
           <PhoneCall className="h-[18px] w-[18px]" />
         </button>

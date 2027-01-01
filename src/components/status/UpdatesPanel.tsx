@@ -147,7 +147,7 @@ export function UpdatesPanel() {
 
   return (
     <aside className="flex h-full w-full flex-col border-r border-[var(--appbar-border)] bg-[var(--chatlist-bg)]">
-      <header className="flex h-[64px] shrink-0 items-center gap-2 bg-[var(--chatlist-bg)] px-4">
+      <header className="flex h-[64px] shrink-0 items-center gap-2 border-b border-[var(--appbar-border)] bg-[var(--appbar-bg)] px-4">
         {searching ? (
           <div className="flex h-[40px] min-w-0 flex-1 items-center gap-3 rounded-full bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-4">
             <SearchNormal1 size={18} color="var(--text-secondary)" />
@@ -166,7 +166,7 @@ export function UpdatesPanel() {
             )}
           </div>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-[22px] font-bold text-[var(--text-primary)]">
+          <span className="min-w-0 flex-1 truncate text-[22px] font-bold text-[var(--appbar-text)]">
             {t("updates_screen_title")}
           </span>
         )}

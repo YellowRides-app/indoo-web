@@ -61,6 +61,7 @@ export function SettingsScaffold({
   centerTitle = true,
   titleClassName,
   bg = "var(--bg-primary)",
+  headerBg = "var(--appbar-bg)",
   onBack,
   bodyClassName,
   footer,
@@ -70,6 +71,7 @@ export function SettingsScaffold({
   centerTitle?: boolean;
   titleClassName?: string;
   bg?: string;
+  headerBg?: string;
   onBack?: () => void;
   bodyClassName?: string;
   footer?: ReactNode;
@@ -79,7 +81,10 @@ export function SettingsScaffold({
   const back = onBack ?? (nav.isRoot ? nav.close : nav.pop);
   return (
     <div className="flex h-full w-full flex-col text-[var(--text-primary)]" style={{ background: bg }}>
-      <header className="relative flex h-[56px] shrink-0 items-center px-1" style={{ background: bg }}>
+      <header
+        className="relative flex h-[56px] shrink-0 items-center border-b border-[var(--appbar-border)] px-1"
+        style={{ background: headerBg }}
+      >
         <button
           type="button"
           onClick={back}
@@ -89,11 +94,11 @@ export function SettingsScaffold({
             nav.isRoot && !onBack && "min-[600px]:invisible"
           )}
         >
-          <ArrowLeft2 size={20} color="var(--text-primary)" className="rtl:rotate-180" />
+          <ArrowLeft2 size={20} color="var(--appbar-icons)" className="rtl:rotate-180" />
         </button>
         <h2
           className={cn(
-            "truncate text-[15px] font-extrabold text-[var(--text-primary)]",
+            "truncate text-[15px] font-extrabold text-[var(--appbar-text)]",
             centerTitle ? "pointer-events-none absolute inset-x-[56px] text-center" : "ms-1 flex-1",
             titleClassName
           )}

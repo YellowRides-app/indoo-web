@@ -58,13 +58,15 @@ function FieldTile({
       type="button"
       disabled={!onClick}
       onClick={onClick}
-      className={cn("mb-2 flex w-full items-center bg-[var(--bg-primary)] px-4 py-4 text-start", onClick && "indoo-pressable hover:bg-[var(--chatlist-active)]")}
+      className={cn("mb-2 block w-full bg-[var(--bg-primary)] px-4 py-4 text-start", onClick && "indoo-pressable hover:bg-[var(--chatlist-active)]")}
     >
-      <span className="min-w-0 flex-1">
-        <span className="block text-[12px] font-medium text-[var(--primary)]">{label}</span>
-        <span className={cn("mt-1.5 line-clamp-3 block text-[15px]", muted ? "text-[var(--text-tertiary)]" : "text-[var(--text-primary)]")}>{value}</span>
+      <span className="mx-auto flex w-full max-w-[720px] items-center">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[12px] font-medium text-[var(--primary)]">{label}</span>
+          <span className={cn("mt-1.5 line-clamp-3 block text-[15px]", muted ? "text-[var(--text-tertiary)]" : "text-[var(--text-primary)]")}>{value}</span>
+        </span>
+        {showChevron && onClick && <ArrowRight3 size={16} color="color-mix(in srgb, var(--text-tertiary) 50%, transparent)" className="rtl:rotate-180" />}
       </span>
-      {showChevron && onClick && <ArrowRight3 size={16} color="color-mix(in srgb, var(--text-tertiary) 50%, transparent)" className="rtl:rotate-180" />}
     </button>
   );
 }
@@ -225,8 +227,8 @@ export function ProfileEditScreen() {
           </button>
         </div>
       ) : (
-        <div className="mx-auto w-full max-w-[720px]">
-          <div className="flex flex-col items-center bg-[var(--bg-primary)] pb-6 pt-6">
+        <div className="w-full">
+          <div className="flex w-full flex-col items-center bg-[var(--bg-primary)] pb-6 pt-6">
             <button
               type="button"
               disabled={saving}

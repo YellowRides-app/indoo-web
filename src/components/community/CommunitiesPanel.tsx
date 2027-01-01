@@ -102,8 +102,8 @@ export function CommunitiesPanel() {
 
   return (
     <aside className="flex h-full w-full flex-col border-r border-[var(--chatlist-divider)] bg-[var(--chatlist-bg)]">
-      <header className="flex h-[56px] shrink-0 items-center justify-between px-4">
-        <h1 className="text-[18px] font-semibold text-[var(--text-primary)]">{t("community_tab_title")}</h1>
+      <header className="flex h-[56px] shrink-0 items-center justify-between border-b border-[var(--appbar-border)] bg-[var(--appbar-bg)] px-4">
+        <h1 className="text-[18px] font-semibold text-[var(--appbar-text)]">{t("community_tab_title")}</h1>
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
             <button
@@ -111,7 +111,7 @@ export function CommunitiesPanel() {
               aria-label="Menu"
               className="indoo-pressable flex h-[40px] w-[40px] items-center justify-center rounded-full hover:bg-[var(--chatlist-active)]"
             >
-              <More size={22} color="var(--text-primary)" />
+              <More size={22} color="var(--appbar-icons)" />
             </button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>

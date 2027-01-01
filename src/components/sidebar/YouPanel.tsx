@@ -203,9 +203,10 @@ export function YouPanel() {
 
   return (
     <aside className="flex h-full w-full flex-col border-r border-[var(--chatlist-divider)] bg-[var(--chatlist-bg)]">
-      <div className="flex-1 overflow-y-auto pb-10 pt-4">
+      {/* Sticky themed top bar matching the app's header strip */}
+      <header className="shrink-0 border-b border-[var(--appbar-border)] bg-[var(--appbar-bg)] px-4 py-3">
         {/* Narrow (phone) header: QR + language toggle in the app bar, big "You" title below. */}
-        <div className="px-4 min-[600px]:hidden">
+        <div className="min-[600px]:hidden">
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
@@ -218,11 +219,11 @@ export function YouPanel() {
             </button>
             {langToggle}
           </div>
-          <h1 className="mt-3 text-[34px] font-bold leading-tight text-[var(--text-primary)]">{t("profile_tab_title", undefined, "You")}</h1>
+          <h1 className="mt-3 text-[34px] font-bold leading-tight text-[var(--appbar-text)]">{t("profile_tab_title", undefined, "You")}</h1>
         </div>
         {/* Wide header */}
-        <div className="hidden items-center justify-between px-4 min-[600px]:flex">
-          <h1 className="text-[28px] font-bold text-[var(--text-primary)]">{t("profile_tab_title", undefined, "You")}</h1>
+        <div className="hidden items-center justify-between min-[600px]:flex">
+          <h1 className="text-[28px] font-bold text-[var(--appbar-text)]">{t("profile_tab_title", undefined, "You")}</h1>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -236,6 +237,8 @@ export function YouPanel() {
             {langToggle}
           </div>
         </div>
+      </header>
+      <div className="flex-1 overflow-y-auto pb-10">
 
         {/* Narrow profile row: avatar, name + phone, plan stat (profile_view_screen.dart mainContent). */}
         <div
