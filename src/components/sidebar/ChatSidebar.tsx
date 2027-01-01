@@ -20,6 +20,7 @@ import {
   Heart,
   Info,
   Lock,
+  Mail,
   MessageSquarePlus,
   MoreVertical,
   Pin,
@@ -158,6 +159,11 @@ export function ChatSidebar() {
 
   const archivedCount = useMemo(
     () => (allChats ?? []).filter((c) => c.isArchived && !lockedChatIds.includes(c.id)).length,
+    [allChats, lockedChatIds]
+  );
+
+  const unreadChatsCount = useMemo(
+    () => (allChats ?? []).filter((c) => !c.isArchived && !lockedChatIds.includes(c.id) && (c.unreadCount || 0) > 0).length,
     [allChats, lockedChatIds]
   );
 
@@ -434,6 +440,7 @@ export function ChatSidebar() {
       <div className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar px-3 py-1.5 lg:gap-2 lg:px-4">
         {FILTER_PILLS.map((pill) => {
           const active = !activeList && filterTab === pill.id;
+          const showUnreadBadge = pill.id === "unread" && unreadChatsCount > 0;
           return (
             <button
               key={pill.id}
@@ -443,11 +450,16 @@ export function ChatSidebar() {
                 setFilterTab(pill.id);
               }}
               className={cn(
-                "indoo-pressable h-[30px] lg:h-[34px] shrink-0 whitespace-nowrap rounded-[18px] px-2.5 lg:px-3.5 text-[12px] lg:text-[13.5px] transition-colors",
+                "indoo-pressable inline-flex h-[30px] lg:h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[18px] px-2.5 lg:px-3.5 text-[12px] lg:text-[13.5px] transition-colors",
                 active ? "bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] font-semibold text-[var(--primary)]" : "bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] font-medium text-[var(--text-secondary)]"
               )}
             >
-              {t(pill.labelKey)}
+              <span>{t(pill.labelKey)}</span>
+              {showUnreadBadge && (
+                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-[var(--unread-bg)] px-1.5 py-[1px] text-[10.5px] font-bold leading-none text-[var(--unread-text)]">
+                  {unreadChatsCount > 99 ? "99+" : unreadChatsCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -747,13 +759,21 @@ export function ChatSidebar() {
                               <Pin className="h-3.5 w-3.5" />
                               {chat.isPinned ? t("chat_action_unpin") : t("chat_action_pin")}
                             </DropdownMenu.Item>
-                            {chat.unreadCount > 0 && (
+                            {chat.unreadCount > 0 ? (
                               <DropdownMenu.Item
-                                onSelect={() => chatService.markConversationRead(chat.id)}
+                                onSelect={() => void chatService.markConversationRead(chat.id)}
                                 className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 outline-none hover:bg-[var(--chatlist-active)]"
                               >
                                 <CheckCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
                                 {t("web_mark_read", undefined, "Mark read")}
+                              </DropdownMenu.Item>
+                            ) : (
+                              <DropdownMenu.Item
+                                onSelect={() => void chatService.markConversationUnread(chat.id)}
+                                className="flex cursor-pointer items-center gap-2 rounded-[10px] px-2.5 py-2 outline-none hover:bg-[var(--chatlist-active)]"
+                              >
+                                <Mail className="h-3.5 w-3.5 text-[var(--primary)]" />
+                                {t("web_mark_unread", undefined, "Mark unread")}
                               </DropdownMenu.Item>
                             )}
                             {chat.isMuted ? (

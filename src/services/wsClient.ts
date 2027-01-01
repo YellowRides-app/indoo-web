@@ -327,14 +327,18 @@ class IndooWebSocketClient {
         }
 
         const existing = await indooDb.messages.get(localMsg.id);
-        const isCurrentOpen = store.activeChatId === localMsg.conversationId;
+        const isCurrentOpen =
+          store.activeNavTab === "chats" &&
+          !store.activeCommunityId &&
+          store.activeChatId === localMsg.conversationId;
         const isTabVisible = typeof document === "undefined" || !document.hidden;
+        const isActivelyViewing = isCurrentOpen && isTabVisible;
         const isIncoming = localMsg.senderId !== selfId;
         if (isIncoming) {
           store.setTyping(localMsg.conversationId, localMsg.senderId, false);
         }
         const targetStatus =
-          isIncoming && isCurrentOpen && isTabVisible
+          isIncoming && isActivelyViewing
             ? 2
             : existing
               ? Math.max(existing.status, localMsg.status)
@@ -352,7 +356,7 @@ class IndooWebSocketClient {
             lastMessagePreview: localMsg.decodedText,
             lastMessageAt: existing?.createdAt ?? localMsg.createdAt,
             lastMessageSenderId: localMsg.senderId,
-            unreadCount: isCurrentOpen || !isIncoming ? 0 : existing ? chat.unreadCount : (chat.unreadCount ?? 0) + 1,
+            unreadCount: isActivelyViewing || !isIncoming ? 0 : existing ? chat.unreadCount : (chat.unreadCount ?? 0) + 1,
             updatedAt: Date.now(),
           });
         } else {

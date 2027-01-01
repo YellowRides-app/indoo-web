@@ -85,6 +85,14 @@ export function useDevRelaySync(enabled: boolean) {
             updatedAt: m.createdAt,
           };
 
+          const st = useChatStore.getState();
+          const isTabVisible = typeof document === "undefined" || !document.hidden;
+          const isActivelyViewing =
+            isTabVisible &&
+            st.activeNavTab === "chats" &&
+            !st.activeCommunityId &&
+            st.activeChatId === targetChat.id;
+
           await indooDb.messages.put({
             id: m.id,
             clientMessageId: m.clientMessageId || m.id,
@@ -96,18 +104,17 @@ export function useDevRelaySync(enabled: boolean) {
             contentType: (m.contentType || "text") as MessageContentType,
             meta: { ...(m.meta || {}), kind: (m.meta?.kind as string) || m.contentType || "text" } as never,
             messageType: 2,
-            status: 1,
+            status: isActivelyViewing ? 2 : 1,
             bucket: 0,
             createdAt: m.createdAt,
           });
 
-          const activeChat = useChatStore.getState().activeChatId;
           await indooDb.chats.put({
             ...targetChat,
             lastMessagePreview: m.decodedText,
             lastMessageAt: m.createdAt,
             lastMessageSenderId: m.fromUserId,
-            unreadCount: activeChat === targetChat.id ? 0 : (targetChat.unreadCount ?? 0) + 1,
+            unreadCount: isActivelyViewing ? 0 : (targetChat.unreadCount ?? 0) + 1,
             updatedAt: m.createdAt,
           });
         }

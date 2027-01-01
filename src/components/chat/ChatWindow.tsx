@@ -110,6 +110,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   const chatLockPasscode = useChatStore((s) => s.chatLockPasscode);
   const lockedInboxUnlocked = useChatStore((s) => s.lockedInboxUnlocked);
   const setLockedInboxUnlocked = useChatStore((s) => s.setLockedInboxUnlocked);
+  const activeNavTab = useChatStore((s) => s.activeNavTab);
   const showToast = useChatStore((s) => s.showToast);
   const { theme: wallpaper, hasOwn: hasOwnWallpaper } = useChatWallpaper(chatId);
   const chatOpenStyle = useAnimationPrefs((s) => s.chatOpenStyle);
@@ -341,7 +342,15 @@ export function ChatWindow({ chatId }: { chatId: string }) {
 
   const markVisibleUnreadAsRead = useMemo(
     () => (msgs: LocalMessage[]) => {
-      if (!user?.userId || (typeof document !== "undefined" && document.hidden)) return;
+      const st = useChatStore.getState();
+      if (
+        !user?.userId ||
+        st.activeNavTab !== "chats" ||
+        st.activeCommunityId ||
+        (typeof document !== "undefined" && document.hidden)
+      ) {
+        return;
+      }
       const unread = msgs.filter((m) => m.senderId !== user.userId && m.status < 2 && m.status >= 0);
       if (unread.length === 0) return;
       const last = unread[unread.length - 1];
@@ -379,7 +388,7 @@ export function ChatWindow({ chatId }: { chatId: string }) {
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
-  }, [allMessages, markVisibleUnreadAsRead]);
+  }, [allMessages, activeNavTab, markVisibleUnreadAsRead]);
 
   const lastMsgId = visibleMessages[visibleMessages.length - 1]?.id;
   const pendingJumpMessageId = useChatStore((s) => s.pendingJumpMessageId);

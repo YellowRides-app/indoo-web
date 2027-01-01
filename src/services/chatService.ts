@@ -1078,6 +1078,12 @@ export const chatService = {
     }
   },
 
+  async markConversationUnread(conversationId: string) {
+    const chat = await indooDb.chats.get(conversationId);
+    const nextCount = Math.max(1, chat?.unreadCount ?? 0);
+    await indooDb.chats.update(conversationId, { unreadCount: nextCount });
+  },
+
   async updateChatSettings(
     conversationId: string,
     patch: { pin?: boolean; mute?: boolean; muteDurationSeconds?: number; archive?: boolean; disappearingMessagesTtl?: number }

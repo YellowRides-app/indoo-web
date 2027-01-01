@@ -206,6 +206,7 @@
   "web_login_step_point": "Tap {link} and point your phone at this screen",
   "web_login_step_tap_path": "Tap {you} → {linked}",
   "web_mark_read": "Mark read",
+  "web_mark_unread": "Mark unread",
   "web_max_count": "max {count}",
   "web_media_download": "Download",
   "web_media_downloaded": "Downloaded",
