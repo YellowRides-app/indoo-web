@@ -11,12 +11,10 @@ import { ProfileQrDialog } from "@/components/settings/ProfileQrDialog";
 import {
   canPickDeviceContacts,
   formatPhoneDisplay,
-  getAutoSaveToDevicePref,
   pickFromDeviceContacts,
   readStoredContacts,
   saveContactEverywhere,
   saveToDeviceContactsFile,
-  setAutoSaveToDevicePref,
   type SavedWebContact,
 } from "@/services/deviceContacts";
 import { Avatar } from "@/components/common/Avatar";
@@ -55,7 +53,6 @@ export function NewChatModal() {
   const [eventWhen, setEventWhen] = useState("");
   const [eventWhere, setEventWhere] = useState("");
   const [eventRecipientId, setEventRecipientId] = useState<string>("");
-  const [saveToDevice, setSaveToDevice] = useState(() => getAutoSaveToDevicePref());
   const canImportPhone = useMemo(() => canPickDeviceContacts(), []);
 
   const toast = useCallback((msg: string) => showToast?.(msg), [showToast]);
@@ -158,7 +155,7 @@ export function NewChatModal() {
     if (!name || !phone) return;
     setBusy(true);
     try {
-      const res = await saveContactEverywhere({ name, phone, saveToDevice });
+      const res = await saveContactEverywhere({ name, phone, saveToDevice: true });
       setSheet("none");
       setContactName("");
       setContactPhone("");
@@ -468,29 +465,6 @@ export function NewChatModal() {
                 </div>
                 <Field label={t("contacts_full_name")} value={contactName} onChange={setContactName} autoFocus />
                 <Field label={t("contacts_phone_number")} value={contactPhone} onChange={setContactPhone} type="tel" />
-                <label className="mb-4 flex cursor-pointer items-start gap-2.5 rounded-[12px] border border-[var(--appbar-border)] bg-[var(--bg-secondary)]/60 px-3 py-2.5">
-                  <input
-                    type="checkbox"
-                    checked={saveToDevice}
-                    onChange={(e) => {
-                      setSaveToDevice(e.target.checked);
-                      setAutoSaveToDevicePref(e.target.checked);
-                    }}
-                    className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
-                      {t("contacts_save_device_toggle", undefined, "Also save to phone / device Contacts")}
-                    </span>
-                    <span className="block text-[11px] leading-snug text-[var(--text-secondary)]">
-                      {t(
-                        "contacts_save_device_hint",
-                        undefined,
-                        "Syncs to IndooChat Web + App account and downloads a .vcf card for your device contact list."
-                      )}
-                    </span>
-                  </span>
-                </label>
                 <PrimaryButton busy={busy} onClick={() => void saveContact()}>
                   {t("contacts_save_contact")}
                 </PrimaryButton>

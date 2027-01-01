@@ -44,12 +44,12 @@ import { cn } from "@/lib/utils";
 import { useAnimationPrefs } from "@/components/settings/animationPrefs";
 import { SceneWallpaperCanvas, type WallpaperSceneId } from "@/components/settings/SceneWallpaper";
 import {
-  getAutoSaveToDevicePref,
+  formatPhoneDisplay,
   persistSavedContact,
   saveContactEverywhere,
-  saveToDeviceContactsFile,
-  setAutoSaveToDevicePref,
 } from "@/services/deviceContacts";
+import { userService } from "@/services/userService";
+import { ConfirmDialog } from "@/components/common/Dialogs";
 import { useThemeStore } from "@/store/useThemeStore";
 import { MessageComposer } from "@/components/chat/MessageComposer";
 import { ForwardModal } from "@/components/chat/ForwardModal";
@@ -146,8 +146,9 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   const [saveContactOpen, setSaveContactOpen] = useState(false);
   const [saveContactName, setSaveContactName] = useState("");
   const [saveContactPhone, setSaveContactPhone] = useState("");
-  const [saveContactToDevice, setSaveContactToDevice] = useState(() => getAutoSaveToDevicePref());
   const [savingContact, setSavingContact] = useState(false);
+  const [isPeerBlocked, setIsPeerBlocked] = useState(false);
+  const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
   const [infoRoute, setInfoRoute] = useState<InfoRoute | null>(null);
   const [groupSendLock, setGroupSendLock] = useState<"none" | "adminsOnly" | "notParticipant">("none");
   const [unlockedThisView, setUnlockedThisView] = useState(false);
@@ -174,6 +175,27 @@ export function ChatWindow({ chatId }: { chatId: string }) {
   }, [chatId, lockedChatIds, lockedInboxUnlocked, setActiveChatId]);
 
   const chat = useLiveQuery(() => indooDb.chats.get(chatId), [chatId]);
+
+  const peerIdForContact = chat?.kind === "direct" ? chat.peerUserId : undefined;
+  const savedPeerContact = useLiveQuery(
+    async () => (peerIdForContact ? indooDb.contacts.get(peerIdForContact) : undefined),
+    [peerIdForContact]
+  );
+
+  useEffect(() => {
+    setIsPeerBlocked(false);
+    if (!peerIdForContact || peerIdForContact === user?.userId) return;
+    let alive = true;
+    userService
+      .getBlockStatus(peerIdForContact)
+      .then((blocked) => {
+        if (alive) setIsPeerBlocked(blocked);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [peerIdForContact, user?.userId]);
 
   // groupSendLockedProvider: admins-only groups and groups I was removed from.
   const chatKindForLock = chat?.kind;
@@ -790,6 +812,68 @@ export function ChatWindow({ chatId }: { chatId: string }) {
         )}
       </header>
       {isGroup && <GroupCallJoinBar conversationId={chat.id} />}
+      {chat.kind === "direct" &&
+        peerIdForContact &&
+        peerIdForContact !== user?.userId &&
+        !chat.isOfficial &&
+        !chat.isPeerDeleted &&
+        savedPeerContact === undefined &&
+        isPeerBlocked && (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--appbar-border)] bg-[var(--bg-secondary)] px-4 py-2 text-[13px]">
+            <span className="truncate text-[var(--text-secondary)]">
+              {t("chat_blocked_contact_banner", undefined, "You blocked this contact")}
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await userService.unblockUser(peerIdForContact);
+                  setIsPeerBlocked(false);
+                  showToast(t("contacts_contact_unblocked", undefined, "Contact unblocked"));
+                } catch {
+                  showToast(t("contacts_could_not_unblock_try", undefined, "Could not unblock contact"));
+                }
+              }}
+              className="indoo-pressable shrink-0 rounded-full bg-[var(--badge-primary-bg)] px-3.5 py-1 text-[12.5px] font-semibold text-[var(--primary)]"
+            >
+              {t("profile_unblock", undefined, "Unblock")}
+            </button>
+          </div>
+        )}
+      {chat.kind === "direct" &&
+        peerIdForContact &&
+        peerIdForContact !== user?.userId &&
+        !chat.isOfficial &&
+        !chat.isPeerDeleted &&
+        savedPeerContact === undefined &&
+        !isPeerBlocked && (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--appbar-border)] bg-[var(--bg-secondary)] px-4 py-2 text-[13px]">
+            <span className="truncate text-[var(--text-secondary)]">
+              {t("chat_not_in_contacts", undefined, "This contact is not in your contacts")}
+            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setBlockConfirmOpen(true)}
+                className="indoo-pressable rounded-full border border-[#FF3B30]/40 bg-[#FF3B30]/10 px-3.5 py-1 text-[12.5px] font-semibold text-[#FF3B30] hover:bg-[#FF3B30]/20"
+              >
+                {t("contacts_block", undefined, "Block")}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const profile = await userService.getUserById(peerIdForContact).catch(() => null);
+                  setSaveContactName(chat.title && !/^\+?[\d\s()-]+$/.test(chat.title) ? chat.title : "");
+                  setSaveContactPhone(profile?.phone ? formatPhoneDisplay(profile.phone) : "");
+                  setSaveContactOpen(true);
+                }}
+                className="indoo-pressable rounded-full bg-[var(--primary)] px-3.5 py-1 text-[12.5px] font-semibold text-[var(--on-primary)] hover:opacity-95"
+              >
+                {t("contacts_add_action", undefined, "Add")}
+              </button>
+            </div>
+          </div>
+        )}
       {pinnedMessage && (
         <div className="flex shrink-0 items-center gap-2.5 border-b border-[var(--appbar-border)] bg-[var(--bg-primary)] px-3 py-2 text-[13px]">
           <Pin className="h-4 w-4 shrink-0 text-[var(--primary)]" />
@@ -1144,18 +1228,6 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                 placeholder="+91 98765 43210"
                 className="h-11 w-full rounded-[12px] border border-[var(--appbar-border)] bg-[var(--input-field-bg)] px-3.5 text-[14px] outline-none focus:border-2 focus:border-[var(--primary)]"
               />
-              <label className="flex cursor-pointer items-center gap-2 text-[13px]">
-                <input
-                  type="checkbox"
-                  checked={saveContactToDevice}
-                  onChange={(e) => {
-                    setSaveContactToDevice(e.target.checked);
-                    setAutoSaveToDevicePref(e.target.checked);
-                  }}
-                  className="h-4 w-4 accent-[var(--primary)]"
-                />
-                <span>{t("contacts_save_device_toggle", undefined, "Also save to phone / device Contacts")}</span>
-              </label>
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button
@@ -1175,7 +1247,16 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                   setSavingContact(true);
                   try {
                     if (phone.replace(/\D/g, "").length >= 7) {
-                      await saveContactEverywhere({ name, phone, saveToDevice: saveContactToDevice });
+                      await saveContactEverywhere({ name, phone, saveToDevice: true });
+                      if (chat.peerUserId) {
+                        await persistSavedContact({
+                          userId: chat.peerUserId,
+                          name,
+                          phone: formatPhoneDisplay(phone),
+                          avatarUrl: chat.avatarUrl,
+                          isRegistered: true,
+                        });
+                      }
                     } else if (chat.peerUserId) {
                       await persistSavedContact({
                         userId: chat.peerUserId,
@@ -1184,9 +1265,8 @@ export function ChatWindow({ chatId }: { chatId: string }) {
                         avatarUrl: chat.avatarUrl,
                         isRegistered: true,
                       });
-                      if (saveContactToDevice && phone) saveToDeviceContactsFile(name, phone);
                     }
-                    showToast(saveContactToDevice ? "Saved to IndooChat, App & Device Contacts (.vcf)" : "Saved to IndooChat & App Contacts");
+                    showToast("Saved to IndooChat, App & Device Contacts (.vcf)");
                     setSaveContactOpen(false);
                   } catch (err) {
                     showToast(err instanceof Error ? err.message : "Could not save contact");
@@ -1202,6 +1282,25 @@ export function ChatWindow({ chatId }: { chatId: string }) {
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <ConfirmDialog
+        open={blockConfirmOpen}
+        title={`Block ${chat.title}?`}
+        message="This person will no longer be able to send you messages."
+        confirmLabel={t("contacts_block", undefined, "Block")}
+        onCancel={() => setBlockConfirmOpen(false)}
+        onConfirm={async () => {
+          setBlockConfirmOpen(false);
+          if (!peerIdForContact) return;
+          try {
+            await userService.blockUser(peerIdForContact);
+            setIsPeerBlocked(true);
+            showToast(t("contacts_contact_blocked", undefined, "Contact blocked"));
+          } catch {
+            showToast(t("contacts_could_not_block_contact_try", undefined, "Could not block contact"));
+          }
+        }}
+      />
 
       <ChatInfoDrawer
         chat={chat}

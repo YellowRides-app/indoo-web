@@ -25,11 +25,9 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { chatService } from "@/services/chatService";
 import { userService } from "@/services/userService";
 import {
-  getAutoSaveToDevicePref,
   persistSavedContact,
   removeStoredContact,
   saveContactEverywhere,
-  setAutoSaveToDevicePref,
 } from "@/services/deviceContacts";
 import { startOneToOneCall } from "@/components/calls/callApi";
 import { ConfirmDialog } from "@/components/common/Dialogs";
@@ -464,13 +462,11 @@ function EditContactSheet({
   const t = useT();
   const [name, setName] = useState(currentName);
   const [phone, setPhone] = useState(currentPhone);
-  const [saveToDevice, setSaveToDevice] = useState(() => getAutoSaveToDevicePref());
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (open) {
       setName(currentName);
       setPhone(currentPhone);
-      setSaveToDevice(getAutoSaveToDevicePref());
       setSaving(false);
     }
   }, [open, currentName, currentPhone]);
@@ -488,7 +484,7 @@ function EditContactSheet({
         const res = await saveContactEverywhere({
           name: newName,
           phone: newPhone,
-          saveToDevice,
+          saveToDevice: true,
         });
         if (res.contact.userId !== userId) {
           await persistSavedContact({
@@ -542,18 +538,6 @@ function EditContactSheet({
           <span className="sr-only">{t("contacts_phone_number")}</span>
           <Phone className="absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-[var(--text-secondary)]" />
           <input type="tel" maxLength={AppLimits.phoneInput} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t("contacts_phone_number")} className={field} />
-        </label>
-        <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-[var(--text-primary)]">
-          <input
-            type="checkbox"
-            checked={saveToDevice}
-            onChange={(e) => {
-              setSaveToDevice(e.target.checked);
-              setAutoSaveToDevicePref(e.target.checked);
-            }}
-            className="h-4 w-4 accent-[var(--primary)]"
-          />
-          <span>{t("contacts_save_device_toggle", undefined, "Also save to phone / device Contacts")}</span>
         </label>
         <button
           type="button"
