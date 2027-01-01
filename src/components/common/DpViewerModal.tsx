@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ShieldCheck, X } from "lucide-react";
 import { useAvatarSrc } from "@/components/common/Avatar";
-import { useChatStore } from "@/store/useChatStore";
+import { useCaptureShield } from "@/components/common/useCaptureShield";
 
 interface DpViewerModalProps {
   open: boolean;
@@ -20,33 +20,18 @@ interface DpViewerModalProps {
  */
 export function DpViewerModal({ open, onClose, name, subtitle, src }: DpViewerModalProps) {
   const { shown, broken, onImgError } = useAvatarSrc(src);
-  const showToast = useChatStore((s) => s.showToast);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [imgReady, setImgReady] = useState(false);
-  const [shielded, setShielded] = useState(false);
-  const shieldTimerRef = useRef<number | null>(null);
-
-  const triggerShield = useCallback(
-    (notify = true) => {
-      setShielded(true);
-      if (shieldTimerRef.current) window.clearTimeout(shieldTimerRef.current);
-      if (notify) {
-        showToast("Screenshots and saving are restricted for profile photos");
-      }
-      shieldTimerRef.current = window.setTimeout(() => {
-        if (typeof document !== "undefined" && document.hasFocus() && document.visibilityState === "visible") {
-          setShielded(false);
-        }
-      }, 1800);
-    },
-    [showToast]
-  );
+  const { shielded, triggerShield } = useCaptureShield({
+    active: open,
+    onEscape: onClose,
+    toastMessage: "Screenshots and saving are restricted for profile photos",
+  });
 
   useEffect(() => {
     if (!open || !shown) {
       setImgReady(false);
-      setShielded(false);
       imgRef.current = null;
       return;
     }
@@ -97,76 +82,6 @@ export function DpViewerModal({ open, onClose, name, subtitle, src }: DpViewerMo
     window.addEventListener("resize", draw);
     return () => window.removeEventListener("resize", draw);
   }, [open, imgReady]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-        return;
-      }
-      const key = e.key.toLowerCase();
-      const mod = e.metaKey || e.ctrlKey;
-      const isPrintScreen = e.key === "PrintScreen" || e.code === "PrintScreen";
-      const isScreenshotCombo =
-        isPrintScreen ||
-        ((e.metaKey || e.ctrlKey) && e.shiftKey && ["3", "4", "5", "6", "s", "r", "p"].includes(key)) ||
-        (mod && ["s", "p", "c", "u"].includes(key));
-
-      if (isScreenshotCombo) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (isPrintScreen && navigator.clipboard?.writeText) {
-          void navigator.clipboard.writeText("").catch(() => undefined);
-        }
-        triggerShield(true);
-      }
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === "PrintScreen" || e.code === "PrintScreen") {
-        e.preventDefault();
-        if (navigator.clipboard?.writeText) {
-          void navigator.clipboard.writeText("").catch(() => undefined);
-        }
-        triggerShield(true);
-      }
-    };
-
-    const onBlur = () => setShielded(true);
-    const onFocus = () => {
-      if (document.visibilityState === "visible") setShielded(false);
-    };
-    const onVisibility = () => {
-      if (document.visibilityState !== "visible") setShielded(true);
-      else if (document.hasFocus()) setShielded(false);
-    };
-    const onBeforePrint = () => setShielded(true);
-    const onCopy = (e: ClipboardEvent) => {
-      e.preventDefault();
-      triggerShield(true);
-    };
-
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("keyup", onKeyUp, true);
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("beforeprint", onBeforePrint);
-    document.addEventListener("visibilitychange", onVisibility);
-    document.addEventListener("copy", onCopy);
-
-    return () => {
-      if (shieldTimerRef.current) window.clearTimeout(shieldTimerRef.current);
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("keyup", onKeyUp, true);
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("beforeprint", onBeforePrint);
-      document.removeEventListener("visibilitychange", onVisibility);
-      document.removeEventListener("copy", onCopy);
-    };
-  }, [open, onClose, triggerShield]);
 
   if (!open || !src || !shown || broken || typeof document === "undefined") {
     return null;

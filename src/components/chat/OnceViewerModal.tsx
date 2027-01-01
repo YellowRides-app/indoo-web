@@ -10,6 +10,7 @@ import { useAnimationPrefs, type OnceStyle } from "@/components/settings/animati
 import { paintOnceFrame, type FogStroke } from "@/components/settings/OnceCanvas";
 import { useAuthedSrc } from "@/components/status/statusApi";
 import { useE2eeMediaSrc } from "@/services/e2eeMedia";
+import { useCaptureShield } from "@/components/common/useCaptureShield";
 import type { LocalMessage } from "@/db/indooDb";
 
 const ONCE_STYLE_BADGES: Record<OnceStyle, string> = {
@@ -69,6 +70,23 @@ export function OnceViewerModal({
   const mediaSrc = isE2ee ? e2eeMedia.src : (authedDirect ?? meta?.mediaUrl);
   const isVideo = message?.contentType === "video" || Boolean(meta?.viewOnce?.video);
   const badgeTitle = ONCE_STYLE_BADGES[onceStyle] ?? "View Once";
+
+  const handleClose = () => {
+    if (closingRef.current.active) return;
+    soundService.playOnce(onceStyle, onceSound, "close");
+    if (isVideo || !imgReady) {
+      onClose();
+      return;
+    }
+    closingRef.current = { active: true, start: performance.now() };
+  };
+
+  const { shielded, triggerShield } = useCaptureShield({
+    active: Boolean(message),
+    onEscape: handleClose,
+    toastMessage: t("chat_view_once_no_capture"),
+    strictModShift: true,
+  });
 
   useEffect(() => {
     if (!message) return;
@@ -153,25 +171,21 @@ export function OnceViewerModal({
     }
   };
 
-  const handleClose = () => {
-    if (closingRef.current.active) return;
-    soundService.playOnce(onceStyle, onceSound, "close");
-    if (isVideo || !imgReady) {
-      onClose();
-      return;
-    }
-    closingRef.current = { active: true, start: performance.now() };
-  };
-
   if (!message) return null;
 
   return (
     <Dialog.Root open onOpenChange={(o) => !o && handleClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/95" />
+        <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/95 print:hidden" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed inset-0 z-[81] flex flex-col items-center justify-between p-4 text-white outline-none"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            triggerShield(true);
+          }}
+          onDragStart={(e) => e.preventDefault()}
+          className="fixed inset-0 z-[81] flex select-none flex-col items-center justify-between p-4 text-white outline-none print:hidden"
+          style={{ WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
         >
           <Dialog.Title className="sr-only">{t("chat_view_once")}</Dialog.Title>
           <div className="flex w-full max-w-[680px] items-center justify-between">
@@ -202,9 +216,16 @@ export function OnceViewerModal({
                 autoPlay
                 playsInline
                 controls
-                controlsList="nodownload"
-                onContextMenu={(e) => e.preventDefault()}
-                className="max-h-[70dvh] max-w-full rounded-xl"
+                controlsList="nodownload noplaybackrate noremoteplayback"
+                disablePictureInPicture
+                disableRemotePlayback
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  triggerShield(true);
+                }}
+                className={`max-h-[70dvh] max-w-full rounded-xl transition duration-100 ${
+                  shielded ? "scale-95 blur-2xl brightness-0" : ""
+                }`}
               />
             ) : (
               <canvas
@@ -226,10 +247,23 @@ export function OnceViewerModal({
                   fogRef.current.wiping = false;
                   fogRef.current.tip = null;
                 }}
-                onContextMenu={(e) => e.preventDefault()}
-                className="h-full w-full touch-none select-none"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  triggerShield(true);
+                }}
+                onDragStart={(e) => e.preventDefault()}
+                className={`h-full w-full touch-none select-none transition duration-100 ${
+                  shielded ? "scale-95 blur-2xl brightness-0" : ""
+                }`}
                 style={{ cursor: onceStyle === "bhaap" ? "crosshair" : "default" }}
               />
+            )}
+            {shielded && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-2xl bg-[#0A0F14]/95 px-6 text-center">
+                <ShieldCheck className="h-11 w-11 text-[#F4A62A]" />
+                <p className="mt-3 text-[16px] font-bold text-white">{t("chat_view_once", undefined, "View Once")}</p>
+                <p className="mt-1 text-[13px] text-white/75">{t("chat_view_once_no_capture")}</p>
+              </div>
             )}
           </div>
 
